@@ -1,11 +1,11 @@
 # Tacit: the session - Hyprland and the colour system (matugen) with Tacit's settings as defaults (the person's own in ~/.config/hypr load after them
 # and win), the lock, idle and screen share settings, the "Tacit" session and Tacit's login screen.
 pkgname=tacit-session
-pkgver=0.2.1
-pkgrel=67
+pkgver=0.3.0
+pkgrel=14
 pkgdesc="Tacit: the Hyprland session"
 arch=('any')
-url="https://github.com/ciscobugger/tacit-shell"
+url="https://github.com/tacit-os/tacit-shell"
 license=('GPL-3.0-or-later')
 # the day of Arch this release was tested on (tools/arch-day moves Tacit's mirror there only when this says it): the
 # mirror list's fallback below Tacit's server is Arch's archive of that day (tacit-session.install's _archive, Setup)
@@ -23,7 +23,7 @@ depends=('hyprland' 'hypridle' 'matugen' 'hyprlock' 'xdg-desktop-portal-hyprland
 makedepends=('git')
 install=tacit-session.install
 backup=('etc/xdg/kitty/kitty.conf')
-source=("tacit-shell::git+https://github.com/ciscobugger/tacit-shell.git#commit=e00fb6bb5f5343df903cc36d1b87d97188fa4561")
+source=("tacit-shell::git+https://github.com/tacit-os/tacit-shell.git#commit=3713e6bdc23b61832b7dd30c6a478d29d56f8053")
 sha256sums=('SKIP')
 
 package() {
@@ -76,7 +76,8 @@ package() {
 	# services every person needs; tacit-install applies the presets
 	install -Dm644 systemd/user-preset/80-tacit-session.preset -t "$pkgdir/usr/lib/systemd/user-preset/"
 	# updates: downloaded in the background, installed while the computer restarts, now or tonight, without a password
-	install -Dm755 updates/tacit-fetch-updates updates/tacit-update -t "$pkgdir/usr/lib/tacit/"
+	install -Dm755 updates/tacit-fetch-updates updates/tacit-update updates/tacit-updater-info \
+		updates/tacit-channel updates/tacit-rollback -t "$pkgdir/usr/lib/tacit/"
 	install -Dm644 updates/tacit-fetch-updates.service updates/tacit-fetch-updates-now.service updates/tacit-fetch-updates.timer updates/tacit-update@.service \
 		updates/tacit-system-update.service updates/tacit-update-night.timer -t "$pkgdir/usr/lib/systemd/system/"
 	install -Dm644 updates/80-tacit-updates.preset -t "$pkgdir/usr/lib/systemd/system-preset/"
