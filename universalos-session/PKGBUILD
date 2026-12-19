@@ -1,16 +1,16 @@
 # Tacit: the session - Hyprland and the colour system (matugen) with Tacit's settings as defaults (the person's own in ~/.config/hypr load after them
 # and win), the lock, idle and screen share settings, the "Tacit" session and Tacit's login screen.
-pkgname=tacit-session
-pkgver=0.3.0
+pkgname=universalos-session
+pkgver=0.4.0
 pkgrel=14
-pkgdesc="Tacit: the Hyprland session"
+pkgdesc="UniversalOS: the Hyprland session"
 arch=('any')
 url="https://github.com/tacit-os/tacit-shell"
 license=('GPL-3.0-or-later')
 # the day of Arch this release was tested on (tools/arch-day moves Tacit's mirror there only when this says it): the
 # mirror list's fallback below Tacit's server is Arch's archive of that day (tacit-session.install's _archive, Setup)
-_archday=2026/11/09
-depends=('hyprland' 'hypridle' 'matugen' 'hyprlock' 'xdg-desktop-portal-hyprland' 'swaybg' 'sddm' 'weston' 'python' 'tacit-shell' 'tacit-portal' 'tacit-boot'
+_archday=2026/12/18
+depends=('hyprland' 'hypridle' 'matugen' 'hyprlock' 'xdg-desktop-portal-hyprland' 'swaybg' 'sddm' 'weston' 'python' 'universalos-shell' 'universalos-portal' 'universalos-boot'
          # the look GTK and Qt apps are given (xdg/), compressed swap and the guard for a full memory (memory/)
          'adw-gtk-theme' 'kvantum' 'zram-generator' 'earlyoom'
          # the terminal as the owner has it (fish/, starship.toml), the keyring and the home folders (the user presets)
@@ -19,16 +19,15 @@ depends=('hyprland' 'hypridle' 'matugen' 'hyprlock' 'xdg-desktop-portal-hyprland
          # every app icon was the missing-icon checker
          'plasma-integration'
          # updates without a password for these two actions (updates/50-tacit-updates.rules)
-         'polkit')
-makedepends=('git')
+         'polkit' 'greetd')
 install=tacit-session.install
 backup=('etc/xdg/kitty/kitty.conf')
 source=("tacit-shell::git+https://github.com/tacit-os/tacit-shell.git#commit=3713e6bdc23b61832b7dd30c6a478d29d56f8053")
 sha256sums=('SKIP')
 
 package() {
-	cd tacit-shell/session
-	install -d "$pkgdir/usr/share/tacit/hypr" "$pkgdir/usr/share/tacit/xdg"
+	cd universalos-shell/session
+	install -d "$pkgdir/usr/share/universalos/hypr" "$pkgdir/usr/share/universalos/xdg"
 	cp -r --no-preserve=ownership hypr/. "$pkgdir/usr/share/tacit/hypr/"
 	cp -r --no-preserve=ownership xdg/. "$pkgdir/usr/share/tacit/xdg/"
 	# kitty's (Yugank, PR #9) where kitty reads it: a config folder in XDG_CONFIG_DIRS counts only when the person can

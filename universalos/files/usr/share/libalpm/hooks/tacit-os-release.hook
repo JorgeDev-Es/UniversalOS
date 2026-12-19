@@ -1,0 +1,11 @@
+[Trigger]
+Type = Package
+Operation = Install
+Operation = Upgrade
+Target = filesystem
+Target = tacit
+
+[Action]
+Description = Naming the system Tacit...
+When = PostTransaction
+Exec = /usr/bin/ln -sfn ../usr/lib/tacit/os-release /etc/os-release

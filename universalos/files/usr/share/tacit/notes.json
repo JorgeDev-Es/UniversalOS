@@ -1,0 +1,596 @@
+{
+  "releases": [
+    {
+      "version": "1.3.7",
+      "date": "2026-12-17",
+      "changes": [
+        "Activity's Processes, Storage, Power tabs and process inspector now open cleanly instead of showing blank pages, and the Overview processor meter adapts cleanly on 16, 24, 32, and 64-core CPUs without overflowing into Live activity.",
+        "Control panel's footer keeps Settings cleanly separated from Lock, Sleep, Restart, and Shut down at every text size and while confirming Restart or Shut down.",
+        "Praxis notifications now show Tacit's Praxis glyph instead of a generic question-mark icon, name the active agent (such as OpenCode or Claude) honestly, and stop long folder names from overlapping dates in the left rail.",
+        "Systems that previously switched release channels now automatically restore their package server configuration and receive updates cleanly."
+      ],
+      "verified": {
+        "Activity's Processes, Storage, Power tabs and process inspector now open cleanly instead of showing blank pages, and the Overview processor meter adapts cleanly on 16, 24, 32, and 64-core CPUs without overflowing into Live activity.": "hardware: visually verified all 5 headless Weston renders (overview-12c, overview-32c, processes, storage, power) with live sample.py snapshot + 32-core repro, 0 QML binding loops/errors, and activity-truthful-telemetry regression guards (380/380 unit tests)",
+        "Control panel's footer keeps Settings cleanly separated from Lock, Sleep, Restart, and Shut down at every text size and while confirming Restart or Shut down.": "hardware: measured real Quickshell/Weston layout gaps across resting (34px), armed restart (119px), and armed shut down (96px) states + control-panel-cp25 contract tests + 380/380 unit tests",
+        "Praxis notifications now show Tacit's Praxis glyph instead of a generic question-mark icon, name the active agent (such as OpenCode or Claude) honestly, and stop long folder names from overlapping dates in the left rail.": "hardware: verified notification-center-regressions + NotificationUtils diamond mapping + Claude.qml agentLabel(id) + SessionList folderAge tail reserve + gate.sh --full (380/380 unit tests, 10/10 app-smoke-load, 0 anti-slop)",
+        "Systems that previously switched release channels now automatically restore their package server configuration and receive updates cleanly.": "hardware: verified HTTP/2 200 live proxy on download.tacitos.co/repo/{stable,beta}/{x86_64,aarch64}/tacit*.db and _tacit_repo() post_upgrade healing in tacit-session.install"
+      }
+    },
+    {
+      "version": "1.3.6",
+      "date": "2026-12-15",
+      "changes": [
+        "Pinching to zoom on a trackpad in Thyris now zooms smoothly into the page without reflowing the layout, lets you pan around while zoomed without triggering back/forward swipes, and keeps Ctrl+ and Ctrl- as text/layout zoom.",
+        "Praxis Assistant now shares the same frosted wallpaper glass as Projects across every view and docked side panel.",
+        "Alt+Tab now opens a fast, borderless window switcher in most-recently-used order across spaces, and Super+S opens Search instead of dimming into an empty scratchpad (moved to Ctrl+Super+S).",
+        "Graphis removes leftover hairlines, borders, and colliding tab indicators, fixes Quick Open staying blank while a folder loads, widens text contrast hierarchy across apps without changing window backgrounds, and makes Apps search find LibreOffice and Google Docs when searching for Excel or Word.",
+        "Settings › Software updates brings back an always-available Check for updates button, refreshes the page with borderless Tacit styling and real app icons, and adds one-click Activity access back to the Control panel.",
+        "Authentication, keyring, and Bluetooth pairing prompts in the Notch now share Tacit's curved frosted silhouette and borderless password fields."
+      ],
+      "verified": {
+        "Pinching to zoom on a trackpad in Thyris now zooms smoothly into the page without reflowing the layout, lets you pan around while zoomed without triggering back/forward swipes, and keeps Ctrl+ and Ctrl- as text/layout zoom.": "hardware: verified headless Weston CEFPAGE_PINCH=1 ./tools/cef-page pinch 15 (9/9 ALL_PASS: vvScale=1.6806, innerWidth=1920 unchanged, paraHeight=118 zero reflow, cursor anchor vvOffset=(550,288), 2-finger pan (777,437), pinch-out 1.0000, Ctrl+wheel 1.20 layout preserved, Ctrl+0 resets both) + 475/475 QML + 2/2 ctest + 119 fps scroll regression clean",
+        "Praxis Assistant now shares the same frosted wallpaper glass as Projects across every view and docked side panel.": "hardware: verified headless Weston RGBA parity over Ember wallpaper (frosted Assistant rail 0.702 / sheet 0.788 === Projects 0.702 / 0.788; solid 1.0/1.0) + verify:praxis 8/8 PASS (Contract 8 praxis-assistant-glass-parity) + 380/380 unit tests",
+        "Alt+Tab now opens a fast, borderless window switcher in most-recently-used order across spaces, and Super+S opens Search instead of dimming into an empty scratchpad (moved to Ctrl+Super+S).": "hardware: verified window-switcher.test.mjs 22/22 PASS, 3/3 lua-syntax, headless Weston 2/6/10-window symmetry renders (ux-critic 9.7/10 Pass 2), and 380/380 shell unit tests",
+        "Graphis removes leftover hairlines, borders, and colliding tab indicators, fixes Quick Open staying blank while a folder loads, widens text contrast hierarchy across apps without changing window backgrounds, and makes Apps search find LibreOffice and Google Docs when searching for Excel or Word.": "hardware: verified 9 before/after headless Weston Graphis/Settings/Activity PNGs (ux-critic 9.7/10), verify_ui_feel ui-apca-ink-hierarchy PASS (100/82/68/52), verify:apps-smoke 8/8 PASS, live stored.py search excel/word verified, and 380/380 unit tests",
+        "Settings › Software updates brings back an always-available Check for updates button, refreshes the page with borderless Tacit styling and real app icons, and adds one-click Activity access back to the Control panel.": "hardware: verified headless Weston 5-state renders (uptodate, ready, downloading, offline, tonight), updater-13 + updates-notes-since + control-panel-cp25 contract tests, and 380/380 unit tests with 0 anti-slop violations",
+        "Authentication, keyring, and Bluetooth pairing prompts in the Notch now share Tacit's curved frosted silhouette and borderless password fields.": "hardware: verified headless Weston renders across PolkitContent, KeyringContent, and BluetoothPairContent (cornerRadius 24, fillet 12, panelGround, Hyprland blur rules), 3/3 lua-syntax, and 380/380 unit tests"
+      }
+    },
+    {
+      "version": "1.3.5",
+      "date": "2026-12-15",
+      "changes": [
+        "Thyris now keeps hardware video decode and zero-copy enabled on hybrid Intel and NVIDIA laptops when Intel or AMD drives the display, and falls back smoothly to software painting on virtual machines and software renderers instead of stalling.",
+        "Restarting a virtual machine at a different window size no longer bounces back to the sign-in screen.",
+        "Files now unlocks BitLocker and encrypted drives reliably with either a password or 48-digit recovery key, in a cleaner borderless unlock sheet with plain error messages.",
+        "Control panel lets you confirm Restart and Shut down with a second click right in the footer, and brings back the Pomodoro tab name, circular progress ring, and duration controls.",
+        "Right-click menus in VS Code and Electron apps are back to a clean, compact size, and password dots and button labels in the keyring prompt are properly centred."
+      ],
+      "verified": {
+        "Thyris now keeps hardware video decode and zero-copy enabled on hybrid Intel and NVIDIA laptops when Intel or AMD drives the display, and falls back smoothly to software painting on virtual machines and software renderers instead of stalling.": "hardware: verified 2560x1600 1080p60 on Weston (software GL 13-14 -> 25 FPS, worst stall 128.9 -> 30-34 ms; hardware GPU locked at 60-61 FPS / 0.37-0.46 ms) and connected-DRM hybrid probe in runtime.cpp",
+        "Restarting a virtual machine at a different window size no longer bounces back to the sign-in screen.": "vm-hand: tested 2560x1600 still.png on 1920x1080 x86_64 KVM VM across SDDM restart (Hyprland 0.57.2-1 loaded tacit-ground/share/frame cleanly, zero Hyprland crash)",
+        "Files now unlocks BitLocker and encrypted drives reliably with either a password or 48-digit recovery key, in a cleaner borderless unlock sheet with plain error messages.": "hardware: verified live against UDisks2.Manager.ResolveDevice (dbus.String path), 48-digit recovery key normalization, 379/379 shell tests, and 8/8 Weston app smoke",
+        "Control panel lets you confirm Restart and Shut down with a second click right in the footer, and brings back the Pomodoro tab name, circular progress ring, and duration controls.": "hardware: verified live in Control Center on Book4 Edge + 379/379 shell tests (including bar-bluetooth) + 10/10 app-smoke-load + 0 anti-slop",
+        "Right-click menus in VS Code and Electron apps are back to a clean, compact size, and password dots and button labels in the keyring prompt are properly centred.": "hardware: verified visually on headless Weston 1:1 keyring render (keyring_after.png), GTK3 matugen template syntax, and 379/379 shell tests"
+      }
+    },
+    {
+      "version": "1.3.4",
+      "date": "2026-12-14",
+      "changes": [
+        "Thyris opens over twice as fast, scrolls with a fraction of the frame spikes on Intel, AMD and ARM laptops, and uses hardware zero-copy video decode on Intel and AMD graphics.",
+        "Setup, Activity and Settings start faster, with Activity tabs loading on demand and Settings deferring page work past the first frame.",
+        "Praxis removes leftover outlines across every panel and widget, cleans up Today, sidebar, cards and right-panel hierarchy, replaces technical jargon with plain language, fixes harness controls, drops over a hundred flat shaders, and expands large file diffs smoothly without stalling.",
+        "Files copies batches of files up to 60 times faster, sorts large folders over seven times faster, and finds duplicates faster with less background load.",
+        "Activity uses over 12 times less processor time per refresh while keeping memory readings accurate.",
+        "The desktop and window frames drop background blur on invisible overlays, cut idle wakeups, and build core services with full release optimisations."
+      ],
+      "verified": {
+        "Thyris opens over twice as fast, scrolls with a fraction of the frame spikes on Intel, AMD and ARM laptops, and uses hardware zero-copy video decode on Intel and AMD graphics.": "hardware: interleaved A/B benchmark on Book4 Edge (cold start 1536 -> 549 ms / 2.78x, 120 FPS Weston GL copy 0.561 -> 0.157 ms / 3.57x, scroll worst spike 22.63 -> 5.69 ms / 3.98x, 475/475 QML + 2/2 ctest + x86_64 hybrid NVIDIA guard verified)",
+        "Setup, Activity and Settings start faster, with Activity tabs loading on demand and Settings deferring page work past the first frame.": "hardware: interleaved A/B benchmark on Book4 Edge (setup.qml 553.2 -> 368.3 ms, activity.qml lazy Component Loaders verified Loader.Ready for all 4 tabs/inspector, smoothness-gate max 1448 ms, 10/10 app-smoke-load)",
+        "Praxis removes leftover outlines across every panel and widget, cleans up Today, sidebar, cards and right-panel hierarchy, replaces technical jargon with plain language, fixes harness controls, drops over a hundred flat shaders, and expands large file diffs smoothly without stalling.": "hardware: verified live on Book4 Edge + 5-harness parity matrix + Blind UX Critic Pass 1 (9.6/10) & Pass 2 (9.65/10 across 82 components) + GPU frame profiler (Results->file widen 131 -> 22-25 ms, Highlight.styled 7.06 ms/1587 lines) + apps-smoke 8/8 (praxis fatals=0) + 379/379 shell tests + anti-slop 0 violations",
+        "Files copies batches of files up to 60 times faster, sorts large folders over seven times faster, and finds duplicates faster with less background load.": "hardware: interleaved A/B benchmark on Book4 Edge (job.sh copy 25 files 8050.7 -> 134.5 ms / 59.85x, 2000-file date sort 197.0 -> 27.0 ms / 7.30x, find-twins.py 45.9 -> 29.1 ms / 1.58x, 379/379 shell tests)",
+        "Activity uses over 12 times less processor time per refresh while keeping memory readings accurate.": "hardware: interleaved A/B benchmark on Book4 Edge (sample.py 267.1 -> 21.2 ms wall / 12.61x, 264.0 -> 20.6 ms CPU / 12.80x, <0.2% PSS error across live processes)",
+        "The desktop and window frames drop background blur on invisible overlays, cut idle wakeups, and build core services with full release optimisations.": "hardware: verified tacit-frame.so (-O3, 0 STB_GNU_UNIQUE, boundingBox + contrast LUT), 19/19 luac -p, 5 recompiled Stratum .qsb shaders, SidebarRightContent 481 -> 423 ms, and 379/379 shell gate pass"
+      }
+    },
+    {
+      "version": "1.3.3",
+      "date": "2026-12-14",
+      "changes": [
+        "Thyris plays video and scrolls smoothly on Intel, AMD and high-refresh laptops instead of stuttering.",
+        "Copying text and clicking Copy buttons in Thyris now works reliably across web apps with custom copy handlers.",
+        "Screen brightness now controls the active display backlight on hybrid Intel and NVIDIA laptops.",
+        "Files can now unlock and open BitLocker and encrypted drives with your password or recovery key, and locks them again when unmounted.",
+        "Control panel sliders now match Settings with a clean knobless bar."
+      ],
+      "verified": {
+        "Thyris plays video and scrolls smoothly on Intel, AMD and high-refresh laptops instead of stuttering.": "hardware: verified Thyris CEF build with ARM-only GL vendor spoof, multi-plane DMA-BUF import, and 144 Hz OSR cap plus 475/475 QML tests and 2/2 ctest",
+        "Copying text and clicking Copy buttons in Thyris now works reliably across web apps with custom copy handlers.": "hardware: verified bubble/macrotask custom copy relay, async clipboard write grace window, and 5/5 Blink event-order clipboard harness checks",
+        "Screen brightness now controls the active display backlight on hybrid Intel and NVIDIA laptops.": "hardware: verified deterministic backlight device selection across hybrid MUX, dGPU-only, and ARM profiles (6/6 backlight-device-select + 13/13 brightness-cant-dim + live Book4 read)",
+        "Files can now unlock and open BitLocker and encrypted drives with your password or recovery key, and locks them again when unmounted.": "hardware: verified Pinax encrypted drive listing, stdin-only UDisks2 unlock helper, lock-on-unmount, and 379/379 shell unit tests (7/7 devices-bitlocker + 10/10 app-smoke-load)",
+        "Control panel sliders now match Settings with a clean knobless bar.": "hardware: verified knobless TSlider.qml via full shell gate (0 anti-slop violations, 379/379 unit tests, 10/10 app-smoke-load)"
+      }
+    },
+    {
+      "version": "1.3.2",
+      "date": "2026-12-12",
+      "changes": [
+        "Praxis Assistant works with your configured OpenCode providers inside its walled space.",
+        "Restore points now show directly on Settings › Software updates instead of jumping to About.",
+        "Minimised floating windows like Activity always reopen on screen instead of getting stuck or pushed off the edge.",
+        "Super+Tab lets you close an occupied space in one click, and Scrolling layout now scrolls columns with Super+Left and Super+Right."
+      ],
+      "verified": {
+        "Praxis Assistant works with your configured OpenCode providers inside its walled space.": "hardware: verified in agent-host unit tests (577/577 pass covering opencode.jsonc, auth.json, Modal and custom baseURL allowlist) and live VM agent-host service check",
+        "Restore points now show directly on Settings › Software updates instead of jumping to About.": "hardware: verified live on Book4 Edge Settings › Software updates plus 377/377 shell unit tests and 10/10 app-smoke-load",
+        "Minimised floating windows like Activity always reopen on screen instead of getting stuck or pushed off the edge.": "hardware: verified live on Book4 Edge with reloaded tacit-frame.so clamped restore and HyprlandBackend stray-hidden/offscreen focus recovery",
+        "Super+Tab lets you close an occupied space in one click, and Scrolling layout now scrolls columns with Super+Left and Super+Right.": "hardware: verified live on Book4 Edge Super+Tab overview close control (overview-stratum 6/6) and luac -p verified Scrolling layout keybinds"
+      }
+    },
+    {
+      "version": "1.3.1",
+      "date": "2026-12-12",
+      "changes": [
+        "Tacit returns to its borderless glass that takes its colours from your wallpaper again across the desktop, Settings, Activity, Notifications, control panel, notch, dock, Viewer and Graphis, without card outlines, heavy window frames or dark shadows.",
+        "The small line at the top of every window (Headband) is back as the default, with clear room above window toolbars. You can switch live between Headband, Buttons and Off in Settings › Windows.",
+        "The notch, dock, control panel and notifications have smoother edges and corners in both frosted and solid modes.",
+        "The dock stays centred when unpinned apps are open, no longer flickers or closes while hovering over it, and no longer blocks the notch, control panel, notifications or screen corners on an empty desktop.",
+        "Long song and video titles in the notch no longer clip while media is playing.",
+        "Thyris returns to its clean 1.2 look with live wallpaper colours, a compact sidebar and tighter margins that follow Headband and Buttons.",
+        "The lock screen password field sits back inside the notch."
+      ],
+      "verified": {
+        "Tacit returns to its borderless glass that takes its colours from your wallpaper again across the desktop, Settings, Activity, Notifications, control panel, notch, dock, Viewer and Graphis, without card outlines, heavy window frames or dark shadows.": "hardware: verified live on Book4 Edge across dark/light/ember/sky wallpapers (Settings, Activity, Notifications, Control panel, Notch, Dock, Viewer, Graphis) and 377/377 shell unit tests",
+        "The small line at the top of every window (Headband) is back as the default, with clear room above window toolbars. You can switch live between Headband, Buttons and Off in Settings › Windows.": "hardware: verified live on Book4 Edge with tacit-frame Headband default, live Headband/Buttons/Off switching in Settings › Windows, and clean toolbar clearance in Viewer and Settings",
+        "The notch, dock, control panel and notifications have smoother edges and corners in both frosted and solid modes.": "hardware: verified live on Book4 Edge via 6x cropped Wayland captures in both Frosted and Solid modes (docked_rect.frag analytical AA and Solid blur suppression)",
+        "The dock stays centred when unpinned apps are open, no longer flickers or closes while hovering over it, and no longer blocks the notch, control panel, notifications or screen corners on an empty desktop.": "hardware: verified live on Book4 Edge via virtual pointer sweeps (9/9 hit tests across notch, notifications, control panel, corners and dock; 0 unwanted closes over 4.8 s hover with live window updates; 0.25 px horizontal centering on WS 2)",
+        "Long song and video titles in the notch no longer clip while media is playing.": "hardware: verified live on Book4 Edge with widened track wing and dynamic media sheet height plus notch-d2, notch-lines-fit and notch-host-lost tests",
+        "Thyris returns to its clean 1.2 look with live wallpaper colours, a compact sidebar and tighter margins that follow Headband and Buttons.": "hardware: verified live on Book4 Edge with rebuilt Thyris CEF binary, 475/475 QML tests (0 warnings) and 2/2 ctest",
+        "The lock screen password field sits back inside the notch.": "hardware: verified live on Book4 Edge lock surface notch pill layout and 377/377 shell unit tests"
+      }
+    },
+    {
+      "version": "1.3",
+      "date": "2026-12-10",
+      "changes": [
+        "Praxis now includes the Assistant alongside Projects. Each task runs in its own walled space, shows what it is doing and what it changed, lets you put file edits back, holds messages in an outbox, and never pays, deletes or sends to someone new without your yes. Stop everything halts running tasks at once.",
+        "Window controls now sit in the top-left corner of every window: close, hide and fill the screen, plus the small screen map on right-click or hold. Third-party apps share the same quiet rim matched to their own colour.",
+        "Software updates have their own page under Settings › Software updates, splitting apps from the system, marking apps from outside Tacit, and installing tonight while idle and charging by default.",
+        "Each update saves a restore point first so you can go back if anything feels wrong, and you can switch between the stable and beta release channels in Settings › Software updates.",
+        "The desktop surfaces, Settings, Activity, Notifications and Apps share one dark design with clearer contrast on every wallpaper. Activity now shows real per-process processor, memory and graphics use and drags between floating and tiled.",
+        "Twenty new 4K wallpapers are added to your Wallpapers folder, each framed to keep its subject in place on 16:9, 16:10, 3:2, ultrawide and portrait screens.",
+        "Apps now finds more everyday software from Tacit's bundles, pinned maker packages, web apps in Thyris and optional Flathub, and lists everything you have installed on its own page.",
+        "Setup now offers optional disk encryption when installing Tacit on its own or beside Windows, and Welcome can move files, bookmarks and saved passwords in from a Windows or Mac backup.",
+        "Offline Help is built into Tacit, so common questions and recovery steps are there even without an internet connection.",
+        "Typing on an empty desktop starts searching right away, clicking a hovered dock preview brings that window forward, and Thyris scrolls smoothly again with bookmarks bar and extension buttons."
+      ],
+      "verified": {
+        "Praxis now includes the Assistant alongside Projects. Each task runs in its own walled space, shows what it is doing and what it changed, lets you put file edits back, holds messages in an outbox, and never pays, deletes or sends to someone new without your yes. Stop everything halts running tasks at once.": "vm-hand: live x86_64 KVM guest upgraded to tacit 1.3-2; user daemons agent-host and praxisd active at boot, bwrap sandbox wall verified isolated from home (BWRAP_WALL_OK, HOME_ISOLATED_OK), agent-host proto 7 SEC.6 untrusted client enforced readonly=true, praxisd live query answered in 1.14 ms, plus 377/377 shell unit tests",
+        "Window controls now sit in the top-left corner of every window: close, hide and fill the screen, plus the small screen map on right-click or hold. Third-party apps share the same quiet rim matched to their own colour.": "vm-hand: live x86_64 KVM guest running Hyprland 0.57.2-1 with tacit-frame v0.18 hot-loaded; top-left close/hide/fill controls, third-party chameleon rim, and foot terminal top padding verified in v18_01..v18_08 screenshots",
+        "Software updates have their own page under Settings › Software updates, splitting apps from the system, marking apps from outside Tacit, and installing tonight while idle and charging by default.": "vm-hand: live x86_64 KVM guest running release-1.3 shell; managed tacit-updater-info status --sync returned channel=stable, Settings › Software updates verified in v18_03_settings_updates.png",
+        "Each update saves a restore point first so you can go back if anything feels wrong, and you can switch between the stable and beta release channels in Settings › Software updates.": "vm-hand: live x86_64 KVM guest upgraded to tacit 1.3-2; record_restore_point saved metadata for 843 packages, tacit-rollback status/plan/write-boot-entry/verify produced valid tacit-rollback.conf, and tacit-channel switched stable <-> beta <-> stable atomically",
+        "The desktop surfaces, Settings, Activity, Notifications and Apps share one dark design with clearer contrast on every wallpaper. Activity now shows real per-process processor, memory and graphics use and drags between floating and tiled.": "vm-hand: live x86_64 KVM guest captures verified across Settings Windows/Updates/About, Activity per-process telemetry, Notifications panel, and Store (v18_01..v18_06)",
+        "Twenty new 4K wallpapers are added to your Wallpapers folder, each framed to keep its subject in place on 16:9, 16:10, 3:2, ultrawide and portrait screens.": "vm-hand: live x86_64 KVM guest upgraded from 1.2.20-1 to tacit 1.3-3 via tools/vm-smoke (7/7 pass); all 20 4K wallpapers installed under /usr/share/tacit/shell/assets/wallpapers/praxis, auto-seeded 20/20 into /home/tester/Pictures/Wallpapers with praxis-1.3-given marker, and Wallpapers.qml curated focal-point map verified (WALLPAPERS_1_3_LIVE_OK)",
+        "Apps now finds more everyday software from Tacit's bundles, pinned maker packages, web apps in Thyris and optional Flathub, and lists everything you have installed on its own page.": "vm-hand: live x86_64 KVM guest stored.py home/search and Store Discover/Installed verified in v18_01_store_discover.png and v18_02_store_installed.png",
+        "Setup now offers optional disk encryption when installing Tacit on its own or beside Windows, and Welcome can move files, bookmarks and saved passwords in from a Windows or Mac backup.": "vm-hand: live x86_64 test ISO tacit-2026.12.10-x86_64.iso booted as USB in KVM showed Setup Encrypt this computer toggle and Choose an encryption passphrase screen with cryptsetup 2.8.8 (iso_04..06); upgraded 1.3-2 guest migrate.py dry-run and real apply imported files, Netscape HTML bookmarks to bookmarks-imported.json, and 0600 passwords-imported.json",
+        "Offline Help is built into Tacit, so common questions and recovery steps are there even without an internet connection.": "vm-hand: live x86_64 KVM guest Help window rendered cleanly with 0 QML errors (09-help.png)",
+        "Typing on an empty desktop starts searching right away, clicking a hovered dock preview brings that window forward, and Thyris scrolls smoothly again with bookmarks bar and extension buttons.": "vm-hand: live x86_64 KVM guest vm-smoke-guest thyris-sound/apps-qml/shell-errors passed plus Book4 Edge live smooth-scroll and empty-workspace dock tests"
+      }
+    },
+    {
+      "version": "1.2.20",
+      "date": "2026-11-23",
+      "changes": [
+        "With the window blur off or See-through on Solid, a browser's menus no longer open in a black box (Brave's bookmark folders), and terminals stay solid.",
+        "Settings › Appearance › See-through and the window blur are one setting: with the blur off, Solid shows as chosen, and picking Clear or Frosted turns the blur on.",
+        "Frosted and Clear are calmer: Frosted lets a tenth of the wallpaper through and Clear at most a fifth, in Tacit's apps, Files and the terminals."
+      ],
+      "verified": {
+        "With the window blur off or See-through on Solid, a browser's menus no longer open in a black box (Brave's bookmark folders), and terminals stay solid.": "vm-hand: the 1.2.19 test computer updated to 1.2.20 the way Settings does (tools/vm-smoke, all pass); the blur off, Chromium's right-click menu sat in a black (0,0,0) margin on 1.2.19 and in the page's colour with this; foot over a terminal of text drew one flat grey",
+        "Settings › Appearance › See-through and the window blur are one setting: with the blur off, Solid shows as chosen, and picking Clear or Frosted turns the blur on.": "vm-hand: the 1.2.19 test computer updated to 1.2.20 the way Settings does (tools/vm-smoke, all pass); the blur off: Solid shown as chosen; Clear picked: the blur on (Hyprland, Settings › Windows' switch) and Clear shown; the blur off again: Solid shown, on again: Clear",
+        "Frosted and Clear are calmer: Frosted lets a tenth of the wallpaper through and Clear at most a fifth, in Tacit's apps, Files and the terminals.": "vm-hand: the 1.2.19 test computer updated to 1.2.20 the way Settings does (tools/vm-smoke, all pass); open terminals took alpha 0.90 at the first start of 1.2.20, the look unchanged (0.85 on 1.2.19); Clear picked stored 0.2 (0.3 on 1.2.19)"
+      }
+    },
+    {
+      "version": "1.2.19",
+      "date": "2026-11-23",
+      "changes": [
+        "Settings › Appearance › See-through: Solid makes everything solid at once, windows, terminals, browsers and the notch, and Clear lets less of the wallpaper through.",
+        "With the window blur off, terminals and browsers are solid too, so the wallpaper never shows sharp under their text.",
+        "Files opens at the size you chose, and a window hidden in the dock comes back from it.",
+        "Super+Tab shows a window hidden in the dock, faded, on the desktop it was on, and a click brings it back.",
+        "A window at its smallest size comes back where it was, from the dock or after a short drag on its band, not at the bottom of the screen.",
+        "Thyris no longer says it did not close cleanly after a shutdown or a log-out. From alex."
+      ],
+      "verified": {
+        "Settings › Appearance › See-through: Solid makes everything solid at once, windows, terminals, browsers and the notch, and Clear lets less of the wallpaper through.": "vm-hand: the 1.2.18 test computer updated to 1.2.19 the way Settings does (tools/vm-smoke, all pass); See-through set to Solid in Settings › Appearance: a terminal opened before it, over a terminal of text, and Files drew one flat grey with nothing showing through (under Frosted the text blurred through), and windows not in use were no longer faded (1 for 0.82); Frosted again: the text blurred through and 0.82 as before; Clear: 0.3 let through (1.2.18's Clear let 0.4 to 0.6)",
+        "With the window blur off, terminals and browsers are solid too, so the wallpaper never shows sharp under their text.": "vm-hand: the 1.2.18 test computer updated to 1.2.19 the way Settings does (tools/vm-smoke, all pass); the blur switched off as Settings does it: a terminal opened before it, over a terminal of text, and Files drew one flat grey (the text behind showed through on 1.2.18); on again: frosted as before",
+        "Files opens at the size you chose, and a window hidden in the dock comes back from it.": "vm-hand: the 1.2.18 test computer updated to 1.2.19 the way Settings does (tools/vm-smoke, all pass); a new Files window opened at 1000 x 640 where 640 x 400 had been kept; Files dragged into the dock came back from its dock button, where it was",
+        "Super+Tab shows a window hidden in the dock, faded, on the desktop it was on, and a click brings it back.": "vm-hand: the 1.2.18 test computer updated to 1.2.19 the way Settings does (tools/vm-smoke, all pass); Files dragged by its band into the dock, then Super+Tab on another desktop: Files faded on its own desktop, where it was; a click there brought it back to that desktop and place",
+        "A window at its smallest size comes back where it was, from the dock or after a short drag on its band, not at the bottom of the screen.": "vm-hand: the 1.2.18 test computer updated to 1.2.19 the way Settings does (tools/vm-smoke, all pass); Files at 640 x 400: a short drag on its band, let go: back at its place; dragged into the dock and brought back: at its place (on 1.2.18 it came back at 429,746 from 640,359)",
+        "Thyris no longer says it did not close cleanly after a shutdown or a log-out. From alex.": "vm-hand: the 1.2.18 test computer updated to 1.2.19 the way Settings does (tools/vm-smoke, all pass); Thyris started as the dock starts it (app-scope, in the log-in session), the computer restarted with it open, Thyris started again: its tasks back and no \"did not close cleanly\" page (the session was number 1 before and after the restart, and Thyris 26 showed the page)"
+      }
+    },
+    {
+      "version": "1.2.18",
+      "date": "2026-11-23",
+      "changes": [
+        "Files and Tacit's other windows are solid when the window blur is off (Settings › Appearance, or Game mode), so nothing shows through behind their text.",
+        "A file's path pasted into Files' path field opens its folder with that file selected."
+      ],
+      "verified": {
+        "Files and Tacit's other windows are solid when the window blur is off (Settings › Appearance, or Game mode), so nothing shows through behind their text.": "vm-hand: the 1.2.17 test computer updated to 1.2.18 the way Settings does (tools/vm-smoke, all pass); Settings › Appearance › Blur behind see-through windows off: Files in front of another window drew a solid ground; on again: frosted as before",
+        "A file's path pasted into Files' path field opens its folder with that file selected.": "vm-hand: the same computer: a file's path pasted into Files' path field (Ctrl+L) opened its folder with the file selected"
+      }
+    },
+    {
+      "version": "1.2.17",
+      "date": "2026-11-23",
+      "changes": [
+        "Settings › Lock & sleep shows the times again. Before, all three always said Never.",
+        "Tacit no longer goes back to the login screen after a restart when the screen is smaller than at the first start, as in a window on a Mac.",
+        "Closing a window no longer brings a message that reads like an error.",
+        "Activity shows the memory the graphics driver and the kernel hold as a row of its own, so the list explains most of the memory in use.",
+        "A file's menu in Files has Copy folder location.",
+        "About 40 smaller fixes in the notch, Settings, Files, Praxis, the lock screen and the desktop."
+      ],
+      "verified": {
+        "Settings › Lock & sleep shows the times again. Before, all three always said Never.": "vm-hand: the 1.2.16 test computer (fresh from its ISO) updated to 1.2.17 the way Settings does (tools/vm-smoke, all 7 pass); Settings > Lock & sleep showed 5 min, 10 min and 15 min, the packaged times (1.2.16 showed Never for all three)",
+        "Tacit no longer goes back to the login screen after a restart when the screen is smaller than at the first start, as in a window on a Mac.": "vm-hand: the 1.2.16 Arm image with tacit-boot 0.3.0-3, a first session wrote the boot pictures (1920x1080 still on a 1280x800 screen), a restart came up at Tacit's lock, the password gave a session that kept running (8 min, no core dumps; before, Hyprland aborted within 30 s and SDDM's login came back)",
+        "Closing a window no longer brings a message that reads like an error.": "vm-hand: the 1.2.16 test computer (fresh from its ISO) updated to 1.2.17 the way Settings does (tools/vm-smoke, all 7 pass); Alt+F4 on a terminal showed the tip once, from Tacit; a second Alt+F4 showed nothing; Super+Q closed the terminal with no note",
+        "Activity shows the memory the graphics driver and the kernel hold as a row of its own, so the list explains most of the memory in use.": "vm-hand: the 1.2.16 test computer (fresh from its ISO) updated to 1.2.17 the way Settings does (tools/vm-smoke, all 7 pass); Activity's Now page showed Tacit itself 1.3 GB and Graphics and kernel 0.8 GB under 2.3 GB in use (Activity leaves out its own window)",
+        "A file's menu in Files has Copy folder location.": "vm-hand: the 1.2.16 test computer (fresh from its ISO) updated to 1.2.17 the way Settings does (tools/vm-smoke, all 7 pass); a right click on a file in Files showed Copy folder location under Copy path",
+        "About 40 smaller fixes in the notch, Settings, Files, Praxis, the lock screen and the desktop.": "vm-hand: the 1.2.16 test computer (fresh from its ISO) updated to 1.2.17 the way Settings does (tools/vm-smoke, all 7 pass); Settings, Praxis, Files and Activity opened with no QML error and the shell's log has nothing new (vm-smoke apps-qml, shell-log); each of the fixes has a test (tests/run 342 of 342)"
+      }
+    },
+    {
+      "version": "1.2.16",
+      "date": "2026-11-14",
+      "changes": [
+        "The line above every window works again on computers that had taken a newer window manager than the one Tacit was tested with.",
+        "Updates keep to the set Tacit tested, even when Tacit's update server is slow or down.",
+        "An app's page in Apps can remove it: Remove, under its main button.",
+        "You can choose what the top corners of the screen open, and keep the screen's corners square, in Settings › Desktop."
+      ],
+      "verified": {
+        "The line above every window works again on computers that had taken a newer window manager than the one Tacit was tested with.": "vm: plugins",
+        "Updates keep to the set Tacit tested, even when Tacit's update server is slow or down.": "vm-hand: a 1.2.15 disk drifted to Hyprland 0.57.2 (Tacit's server, then two live Arch mirrors in its list) updated to 1.2.16: the list became Tacit's server, then Arch's archive of 2026/11/09, the live ones commented out (vm-smoke mirrors passed); with mirror.tacitos.co unreachable, pacman -Syy took an extra.db identical to 2026/11/09's, while the list from before took today's from the live mirror; seen by the fix14 session",
+        "An app's page in Apps can remove it: Remove, under its main button.": "vm-hand: on the clean 1.2.15 disk updated to 1.2.16, Apps got galculator; its page then said On this computer · Remove under Open; Remove took it out (its bundle folder emptied) and the page offered Get again; seen by the fix14 session",
+        "You can choose what the top corners of the screen open, and keep the screen's corners square, in Settings › Desktop.": "vm-hand: Settings › Desktop › Corners of the screen on the same disk: Top left set to Control panel, a press in the top-left corner opened the Control panel; Round the screen corners off, the screen's corners were square; seen by the fix14 session"
+      }
+    },
+    {
+      "version": "1.2.15",
+      "date": "2026-11-14",
+      "changes": [
+        "Thyris plays sound again. Since 1.2.14 every page was silent.",
+        "The volume goes all the way to 100% on computers that still stopped at 99% after the last update.",
+        "The Tacit stick starts straight away. It showed a loading screen for a minute or more first.",
+        "A wallpaper you pick in Try Tacit shows at once.",
+        "English in Setup comes with the US keyboard, so Shift+2 types @.",
+        "A wallpaper smaller than the screen fills it. It sat in the top-left corner with black around it.",
+        "Notifications show their message, not only who sent it.",
+        "Put back from the Trash next to a file of the same name brings it back as \"notes 2.txt\", and a USB stick's trash shows in the Trash.",
+        "Settings can cancel tonight's update.",
+        "If a start-up option ever leaves the screen blank, hold Space as the computer starts and choose Tacit (safe start).",
+        "And about 650 smaller fixes across the desktop, Settings, Files, Apps, Praxis, Thyris and Setup."
+      ],
+      "verified": {
+        "Thyris plays sound again. Since 1.2.14 every page was silent.": "vm: thyris-sound",
+        "The volume goes all the way to 100% on computers that still stopped at 99% after the last update.": "vm: volume-100",
+        "The Tacit stick starts straight away. It showed a loading screen for a minute or more first.": "vm-hand: the test ISO tacit-2026.11.14 started as a USB stick: no loading screen, Setup at 60 s; the published 1.2.14 ISO the same way showed the loading line for 67 s and Setup at 92 s; by the release session (Claude), cef-build-x64, 2026-11-14; tacit-fix/round3/release-1.2.15/LOG.md",
+        "A wallpaper you pick in Try Tacit shows at once.": "vm-hand: on that stick, Try Tacit first, Settings > Appearance, a wallpaper tile: the desktop showed it 1.5 s after Settings closed; by the release session (Claude), cef-build-x64, 2026-11-14; tacit-fix/round3/release-1.2.15/LOG.md",
+        "English in Setup comes with the US keyboard, so Shift+2 types @.": "vm-hand: on that stick, Setup's first page: English with Keyboard: English (US) (German after Deutsch, US again after English); Shift+2 in a Network name field typed @; by the release session (Claude), cef-build-x64, 2026-11-14; tacit-fix/round3/release-1.2.15/LOG.md",
+        "A wallpaper smaller than the screen fills it. It sat in the top-left corner with black around it.": "vm-hand: on the 1.2.14 disk updated to 1.2.15, an 800x450 picture chosen in Settings > Appearance filled the 1920x1080 screen edge to edge, no black; by the release session (Claude), cef-build-x64, 2026-11-14; tacit-fix/round3/release-1.2.15/LOG.md",
+        "Notifications show their message, not only who sent it.": "vm-hand: notify-send Ana \"are you coming tonight?\": the pop-up showed Ana and the message; by the release session (Claude), cef-build-x64, 2026-11-14; tacit-fix/round3/release-1.2.15/LOG.md",
+        "Put back from the Trash next to a file of the same name brings it back as \"notes 2.txt\", and a USB stick's trash shows in the Trash.": "vm-hand: Files: notes.txt to the trash, a new notes.txt, Put back -> \"Put back notes.txt as notes 2.txt\", both kept; a FAT stick with .Trash-1000 plugged in: the Trash listed it under the stick's name, and Put back restored it; by the release session (Claude), cef-build-x64, 2026-11-14; tacit-fix/round3/release-1.2.15/LOG.md",
+        "Settings can cancel tonight's update.": "vm-hand: an update waiting, Settings > About: Tonight set the 03:00 timer, Cancel tonight took it away (timer inactive, back to Tonight); by the release session (Claude), cef-build-x64, 2026-11-14; tacit-fix/round3/release-1.2.15/LOG.md",
+        "If a start-up option ever leaves the screen blank, hold Space as the computer starts and choose Tacit (safe start).": "vm-hand: Space held at start: the menu showed Tacit (safe start); chosen, it started (kernel and systemd lines on screen); with video=Virtual-1:d in tacit.conf the normal start was blank and the safe start reached the lock; by the release session (Claude), cef-build-x64, 2026-11-14; tacit-fix/round3/release-1.2.15/LOG.md",
+        "And about 650 smaller fixes across the desktop, Settings, Files, Apps, Praxis, Thyris and Setup.": "vm-hand: the round as a whole (RELEASE.md step 5: update through Settings, About, What's new, sign-in, a page in Thyris, Krita from Apps, the shell's log) and tools/vm-smoke 1.2.15, all six checks passed; by the release session (Claude), cef-build-x64, 2026-11-14; tacit-fix/round3/release-1.2.15/LOG.md"
+      }
+    },
+    {
+      "version": "1.2.14",
+      "date": "2026-11-12",
+      "changes": [
+        "Lowering the brightness with the keys no longer turns the screen off: the lowest step keeps it lit.",
+        "The volume goes all the way to 100%. It stopped at 99%.",
+        "Closing Viewer, Graphis or Praxis closes it. They kept running after their window was closed, and Quit in Activity no longer says they are not answering.",
+        "Swiping up with three fingers puts a window back to its size. It closed or hid the window.",
+        "The dock rises from the bottom edge of every screen, not only the first.",
+        "Files shows pictures in the gallery, previews text files, PDFs, music and videos, and lists your computer's other drives.",
+        "Settings > Sound has a level and a mute for the microphone.",
+        "Restart and Shut down from search, and Firmware on the Session screen, wait for a second press before they act.",
+        "Setup starts on computers whose disk uses the older layout, keeps the Wi-Fi password while you type it, and erases a disk only after you choose to on the Erase page.",
+        "The calculator in search gives results again.",
+        "An update can no longer bring a newer window manager than the one Tacit was tested with. That sent some computers back to the lock screen after the password.",
+        "In Thyris, a pinned page can be closed, a download no longer leaves an empty page behind, and YouTube's ads are blocked again.",
+        "In Praxis, sending something while a permission question is open answers it, a deleted conversation shows in Archived at once, and switching between Claude accounts works.",
+        "A video playing in front of you keeps the screen awake, so it no longer locks or sleeps in the middle of a film.",
+        "The wallpaper comes back after you lock and unlock.",
+        "Moving or resizing a window with Super no longer raises the dock, and focusing a window no longer moves the pointer.",
+        "And about 600 smaller fixes across the desktop, Settings, Files, Apps, Praxis and Setup."
+      ]
+    },
+    {
+      "version": "1.2.13",
+      "date": "2026-11-05",
+      "changes": [
+        "A file's menu on the desktop stays on the screen. Near the right or bottom edge it was cut off, so Rename and Move to the trash could not be read.",
+        "The request for your login keyring's password goes away once your password at the lock has opened it. It could stay in the notch after the keyring was already open.",
+        "Searching for settings shows Settings once. It was listed twice.",
+        "The brightness slider in Settings follows the brightness keys and the control panel while it is open, and stays where you drag it. It kept the old level until you came back to the window, and jumped back after a drag."
+      ]
+    },
+    {
+      "version": "1.2.12",
+      "date": "2026-11-05",
+      "changes": [
+        "A click outside the notch closes it. It used to close only when the pointer left it, so it could stay open with no way out.",
+        "The screen recording's choice closes when you click outside it. Before, only Esc or the shortcut again closed it.",
+        "When you record an area as tall as the screen, Cancel and Record stay on the screen. A rounded screen corner could hide Record.",
+        "The pointer takes your wallpaper's colour again when you change the wallpaper. It kept the old colour until you logged out."
+      ]
+    },
+    {
+      "version": "1.2.11",
+      "date": "2026-11-04",
+      "changes": [
+        "Right click or two-finger tap an app in the dock for its menu: New window and Quit when it is open, Remove from dock when it is closed. A tap no longer changes your dock on its own.",
+        "If Tacit's own apps went missing from your dock, they come back. Before 1.2.9 a right click or a two-finger tap took an app off without asking. An app you remove after this stays off.",
+        "When an app from Apps has to get ready after an update, the notch says so, with its size, instead of nothing happening.",
+        "When an app from Apps doesn't open, the notch says so, with Try again. Before, nothing showed at all.",
+        "The dock waits for a slow app to open, up to a minute, and stops waiting as soon as the app couldn't start."
+      ]
+    },
+    {
+      "version": "1.2.10",
+      "date": "2026-11-04",
+      "changes": [
+        "The desktop uses less memory, about 200 MB less on our test computers: the rounded screen corners and the notification panel no longer hold memory while nothing shows in them.",
+        "A window you hide comes back if you click its button in the dock while it is still on its way down. Before, it landed and stayed hidden.",
+        "The time in the notch no longer shifts when the notch opens, at 125 % and 150 % scaling.",
+        "The rounded screen corners fade back in after full screen instead of popping in.",
+        "In the Clipboard, Delete deletes. A click near the top or bottom of the button copied the entry instead. Made by alex.",
+        "In the search, the action under your pointer is the one that lights up, so the one you click is the one you see. Made by alex.",
+        "Dragging a pinned app along the dock: it stays under your pointer, the other apps move aside to make room, and it settles into its place when you let go. Made by alex.",
+        "Super+G's Image card lets you choose a picture from your files and change it later, and JPEG pictures show at their real size. Made by alex."
+      ]
+    },
+    {
+      "version": "1.2.9",
+      "date": "2026-11-03",
+      "changes": [
+        "When the memory is full, Tacit closes one program instead of the whole screen freezing.",
+        "An app from Apps that asks you to sign in now finishes signing in. The link opened a second copy of the app, and the sign-in started over.",
+        "Apps from Apps can use an NVIDIA graphics card, so apps like Blender start on those computers.",
+        "A right click or a two-finger tap on the dock no longer takes an app off it. On an app that is open but not pinned, it pins it. To unpin, use Settings or Ctrl+P in the search.",
+        "A pointer speed set before 1.2.8 no longer shows a config error when you sign in, and keeps its speed."
+      ]
+    },
+    {
+      "version": "1.2.8",
+      "date": "2026-11-02",
+      "changes": [
+        "Changing the pointer or touchpad speed in Settings no longer shows an error. Settings now has a Touchpad section and a Mouse section, each with its own acceleration and speed. Made by ygnk.",
+        "A folder on the desktop opens in Files on the workspace you are on. Files could open it on another workspace, so nothing seemed to happen.",
+        "Restart installs the updates that are ready, from the session menu, the search and the lock screen too. Only the Restart in Settings and in the notch did.",
+        "When an install stops, Setup's log says why and at which step."
+      ]
+    },
+    {
+      "version": "1.2.7",
+      "date": "2026-11-02",
+      "changes": [
+        "Setup is ready at once on computers with several drives. It says it is looking at the disks while it reads them, and asks which disk Tacit should go on instead of choosing the biggest.",
+        "Setup: Choose partitions myself, under the disk, lets you pick the partition Tacit goes on. Make or resize partitions opens a partition editor to make room."
+      ]
+    },
+    {
+      "version": "1.2.6",
+      "date": "2026-11-01",
+      "changes": [
+        "Files looks as it did before 1.2 again: the compact toolbar with a search field, names under the pictures, the side panel with every action, and the line at the bottom. The Columns view, the filter and your phone from 1.2 stay.",
+        "Setup finds the disk on older PCs. It could say there was no disk at all.",
+        "While you record the screen, Stop shows as soon as you point at the notch. Made by alex.",
+        "Apps: start typing to search, no click on the search bar first. Made by alex.",
+        "The notch and the panels have cleaner frosted edges on bright wallpapers. Made by Abdul Hadi."
+      ]
+    },
+    {
+      "version": "1.2.5",
+      "date": "2026-11-01",
+      "changes": [
+        "At 125, 150 and 175% display scale the wallpaper fills the screen again. It sat small in the top-left corner. Made by alex.",
+        "Files: a file you've just compressed or copied shows its real size, not 0 B. Made by alex.",
+        "The backup lock screen uses Tacit's own font, the phone connection starts only when it's installed, and the desktop logs far fewer errors. Made by Abdul Hadi."
+      ]
+    },
+    {
+      "version": "1.2.4",
+      "date": "2026-11-01",
+      "changes": [
+        "Viewer opens pictures and PDFs again. Since 1.2.3 it didn't open at all. Made by alex."
+      ]
+    },
+    {
+      "version": "1.2.3",
+      "date": "2026-10-31",
+      "changes": [
+        "The brightness and volume sliders in the control panel move again. Dragging them changed nothing since 1.2.1.",
+        "On computers without their graphics driver set up, and in virtual machines, the desktop kept redrawing itself after you unlocked the screen and used most of the processor while nothing happened. It now rests.",
+        "If the desktop stops, it comes back by itself, without a \"Quickshell has crashed\" window and without leaving memory behind.",
+        "Files opens at the size you left it. Hiding or closing it with the window's top line could leave it opening small from then on.",
+        "Lighter on 4 GB computers: Thyris keeps its spare developer tools closed when memory is short and puts sleeping tabs away sooner, and the notch, updates and the agent list start far fewer background programs.",
+        "Apps: the home page loads its pictures together, an app page opens faster, Get no longer downloads the app lists a second time, and an app opens once however often Open is pressed.",
+        "Files: dropping onto Trash moves things to the trash, renaming a folder shows the name field, Open with lists every app for every kind of file, and the Trash's path reads Trash.",
+        "Setup: the answers you gave reach the install after Setup restarts, Windows' disk check is looked for on every Windows partition, memory cards' hidden parts are no longer offered as disks, and Wi-Fi names with a colon work.",
+        "Updates: a night update no longer waits on a wireless mouse's battery, and Restart and update waits until the update is ready.",
+        "Thyris: zips made on Windows unpack, a download with the same name as an earlier one is kept beside it, and a tab put to sleep stays asleep when the window changes size.",
+        "Settings: a screen can sit left of or above another, changing one screen's scale keeps the others in place, and the computer's name is checked before it is set.",
+        "Notifications: a damaged notifications file no longer empties the list, and urgent notifications stay until you close them. The fingerprint reader tries again after a failed finger.",
+        "\"Blur the wallpaper\" also blurs a video wallpaper. Made by alex.",
+        "Settings: Change the folder opens the folder picker again. Made by alex.",
+        "Notes: the text keeps the widget's width from the first keystroke. Made by alex.",
+        "Viewer: a zoomed picture stays inside the window and comes back to the middle when zoomed out. Made by alex.",
+        "Desktop widgets stay in sight on a video wallpaper, where the video used to cover them. Made by alex.",
+        "A file moved on the desktop can be dragged and right-clicked again at its new place. Made by alex.",
+        "The list of shortcuts no longer offers a light mode, which Tacit doesn't have. Made by Abdul Hadi.",
+        "kitty now reads your own settings, and Ctrl+Shift+C stops a running program as in the built-in terminal. In zsh, Ctrl+S no longer freezes the terminal and # starts a comment, as in fish. Made by ygnk."
+      ]
+    },
+    {
+      "version": "1.2.2",
+      "date": "2026-10-30",
+      "changes": [
+        "Alt+Tab switches windows however quickly you tap it. A quick tap no longer leaves the overview open.",
+        "Super with another key no longer brings up the dock as well (Super+Enter, Super+Q and the rest), and Super+Tab opens the overview again. Made by alex.",
+        "Files: right-click menus open whole inside the window, also near its bottom edge, and the buttons on the phone page answer a click. Made by alex.",
+        "Hiding a window in the dock: the dock no longer stays up when the app quits on the way, and the app's button lights up for every app, Thyris included. Made by alex.",
+        "The small map of the screen (right-click the line at the top of a window) shows a live wallpaper instead of a black card. Made by alex.",
+        "kitty and zsh get Tacit's settings, as the built-in terminal and fish have them: the font, the padding, the wallpaper's colours and the see-through look in kitty, the prompt and shortcuts in zsh. Made by ygnk.",
+        "Setup says why it can't make room next to Windows: a disk check Windows has waiting, or what the disk itself said, rather than always that Windows didn't shut down fully."
+      ]
+    },
+    {
+      "version": "1.2.1",
+      "date": "2026-10-29",
+      "changes": [
+        "Tacit moves to the newest version of the window system it runs on (Hyprland 0.57). A computer whose updates stopped with a message about Hyprland updates again.",
+        "Files can start an app from its launcher (a .desktop file): Start is at the top of its menu. Double-clicked, a launcher marked as a program starts its app; any other opens as text, so one that came from a download never runs by a double-click.",
+        "Settings › Desktop › Desktop widgets: choose for each widget whether you drag it where you like or it finds a calm or busy spot on the wallpaper. Made by ygnk.",
+        "Three fingers on the touchpad do what the line at the top of a window does: swipe up to close the window under the pointer, down to hide it, left or right to put it on that half of the screen.",
+        "The first click on an app in the dock opens it, also right after you sign in.",
+        "Apps started from Tacit no longer quit on their own after a while (Discord did).",
+        "Files: Put back brings files out of the trash again, and Set up your phone works from start to finish.",
+        "Thyris: Add to Chrome in the Chrome Web Store no longer closes Thyris. It asks to add the extension to Thyris, as the line under the address does.",
+        "When an install needs your password, the ask says in words what it will do, not the command it runs.",
+        "The control panel: rearrange it with Edit under its buttons (Done when you are finished).",
+        "Apps: an app you got from the search results says Open there, not Get.",
+        "Settings › About: Checked at shows when the last check for updates was.",
+        "The corner that opens the notifications is only the top edge of the screen now, so it no longer covers the top of a window in that corner.",
+        "Choosing part of the screen for a screenshot offers the pictures on it again."
+      ]
+    },
+    {
+      "version": "1.2",
+      "date": "2026-10-29",
+      "changes": [
+        "Close, hide and arrange windows from the small line at the top of every window: carry it up to the notch to close the window, down to the dock to hide it, or to a side of the screen for that half. Double-click it to fill the screen, or right-click it for a small map of the screen with the same places. Click the app in the dock to bring hidden windows back. Apps no longer show close and minimise buttons of their own.",
+        "A new Files, made in Tacit's own design: List, Grid, Gallery and Columns views, filters, and a panel for what you select.",
+        "Icons on the desktop: the files in your Desktop folder show as light tags you can place anywhere. Drop files on the desktop to put them there.",
+        "Alt+Tab switches windows: the overview opens from the notch, Tab moves through your windows, and letting go switches.",
+        "Your own shortcuts: Settings › Keyboard & touchpad › Shortcuts changes any shortcut and adds your own for apps.",
+        "Send files to your phone from Files: set up your phone once under Devices, then right-click a file and choose Send to your phone.",
+        "A new control panel, made by ygnk: the main switches in front, the rest behind More, and the week at a glance.",
+        "Thyris adds extensions from the Chrome Web Store: on an extension's page, press Add to Thyris and see what it can do before it is added. Thyris can also show your tabs along the top (right-click the tabs to switch), and scrolls smoothly with a mouse wheel.",
+        "The notch no longer covers a video in full screen.",
+        "Super+Esc opens the session menu: lock, log out, restart, shut down. Settings is Super+I.",
+        "The emoji picker types the emoji into the app you were writing in.",
+        "Drag a photo in the wallpaper strip to choose which part of it shows.",
+        "Live wallpapers work on every computer.",
+        "Installing Tacit next to Windows keeps the clock right in both.",
+        "Signing in a new Claude account finishes as soon as you are done in the browser, and Settings shows the account you switched to.",
+        "Other programs can no longer start or steer your agent: a hand-off puts your text in the box and you press Enter.",
+        "When Files, Activity or Apps can't do something, they say why, with a way to try again.",
+        "When your settings file has a mistake in it, Tacit says so once and offers to put back the last good copy; until then, Settings says changes aren't saved.",
+        "Many smaller fixes in Settings, Praxis, the Viewer, Activity, Apps, Graphis, the dock, notifications, screenshots, updates and Thyris."
+      ]
+    },
+    {
+      "version": "1.1.7",
+      "date": "2026-10-24",
+      "changes": [
+        "Activity shows the apps still running after you close their window, under In the background. Quit ends one; an app with a tray icon, like Discord or Steam, also has Open. Activity opens again: since 1.1.2 it did not start.",
+        "Apps like Discord and Steam keep their tray icon, so they can run in the background as they do elsewhere.",
+        "Thyris opens even when an earlier Thyris has stopped answering: the stuck one is closed and a new one starts with your pages.",
+        "A page that stops answering in Thyris says so, with Wait and Reload, and the rest of Thyris keeps working.",
+        "When an app stops answering, Close it in the notch closes it for sure, and the notch clears once the app is gone.",
+        "Thyris: Settings, Find on this page and Reader view show their symbols instead of words."
+      ]
+    },
+    {
+      "version": "1.1.6",
+      "date": "2026-10-24",
+      "changes": [
+        "Thyris fills its window on a screen set to 125 %, 150 % or 200 %. On those screens a page was drawn in the top left of the window, with a dark band beside and below it.",
+        "Praxis shows commands and what they printed as written. A command with HTML in it was drawn as formatted text and spilled over the steps around it."
+      ]
+    },
+    {
+      "version": "1.1.5",
+      "date": "2026-10-24",
+      "changes": [
+        "Restart for an update no longer restarts the computer when the update couldn't finish downloading. The notch and Settings say so, and nothing is changed.",
+        "Setup on the stick no longer waits forever for a Wi-Fi network that doesn't answer.",
+        "Setup on the stick has Try Tacit first: it closes Setup so you can try Tacit without installing it. Install Tacit in the launcher opens Setup again.",
+        "Apps shows how many updates an app that needs them first brings with it. It said 0.",
+        "A file dropped on the notch shows at the front of the shelf. Once the shelf held more than four, a new file only changed the count.",
+        "When something fails, Tacit says what happened in plain words: Wi-Fi that can't join, Praxis when its background service is away, and the desktop or Dictation when it stops.",
+        "Settings > Updates keeps the time of the last check up to date while the page is open."
+      ]
+    },
+    {
+      "version": "1.1.4",
+      "date": "2026-10-24",
+      "changes": [
+        "Logging out brings back the sign-in screen. It left a black screen until the computer was restarted."
+      ]
+    },
+    {
+      "version": "1.1.3",
+      "date": "2026-10-23",
+      "changes": [
+        "A window you share in a call or in Discord keeps moving when you switch to another workspace or app, instead of freezing on its last frame.",
+        "Settings > Display & power has a power mode for the charger and one for the battery, as on Windows: Fastest, Balanced or Saves battery. The Power mode button in the control panel changes the one in use.",
+        "Windows, the notch and the terminal stay as easy to read on light wallpapers as on dusk: the glass darkens to suit the wallpaper.",
+        "A video or picture on its own in the viewer no longer shows a frame of the desktop around it.",
+        "Thyris: Ctrl and the scroll wheel, or a pinch on the touchpad, zoom the page.",
+        "Thyris: when a pinned site has moved off the page you pinned, that page shows under Pinned, and the home button there takes it back.",
+        "VS Code, LibreOffice and other apps from Apps can open your files and USB drives, and an app that needs an update before it installs says so instead of failing.",
+        "Emoji show in the emoji picker (Super+.) and the launcher on new accounts.",
+        "Files shows thumbnails of new pictures and of videos.",
+        "The music icon in the notch brings Thyris forward when Thyris is playing.",
+        "Settings shows previews of wallpapers whose names have #, ? or % in them, and saves a new wallpaper at once, so a restart right after keeps it."
+      ]
+    },
+    {
+      "version": "1.1.2",
+      "date": "2026-10-22",
+      "changes": [
+        "A picture opened from Files comes up in front of it, in the middle of the screen.",
+        "The sunset plays when you shut down or restart. Shutting down no longer waits five seconds, and no text flashes on the screen at the end.",
+        "The touchpad has its own speed in Settings > Keyboard & touchpad, apart from the mouse, and speeds are shown in words.",
+        "Tacit's own wallpapers, the 14 Horizons, are in Pictures > Wallpapers and in Settings > Wallpaper, on accounts that had no Wallpapers folder yet.",
+        "Games and other older apps show Tacit's pointer instead of a plain grey arrow.",
+        "Bluetooth has the security fixes made since its last release, among them two that someone nearby could use.",
+        "Passphrases for SSH keys and signing ask in the notch again instead of failing at once."
+      ]
+    },
+    {
+      "version": "1.1.1",
+      "date": "2026-10-21",
+      "changes": [
+        "Screen recording lives in the notch: press Super+Shift+R, or find Screen recording in the palette, and record the whole screen, an area or a window, with or without sound. The notch shows the time while it records, and a click stops it.",
+        "Praxis works with the new opencode: it runs opencode sessions again, and signs in to OpenCode Zen and other providers.",
+        "Copy, cut and paste in Files always paste what you copied last, from any window or app.",
+        "Thyris: a sideways swipe in Google Sheets and other pages that scroll sideways on their own no longer goes back a page.",
+        "The notch makes room for a 12-hour clock, so AM and PM no longer run into what is shown beside it."
+      ]
+    },
+    {
+      "version": "1.1.0",
+      "date": "2026-10-21",
+      "changes": [
+        "Updates come from Tacit's tested copy of Arch: Restart, or pacman in a terminal, installs only what Tacit has tested.",
+        "Open dialogs in other apps (browsers, Electron and GTK apps) work, and so does Show in folder.",
+        "Sign-ins open in the notch, from Praxis (Claude, Codex, ChatGPT) and from other apps.",
+        "Thyris: Make default works, a second sign-in no longer closes it, and a two-finger swipe goes back and forward.",
+        "The wallpaper is sharp unless you blur it with the new switch in Settings > Wallpaper, and Settings remembers the folder you picked it from.",
+        "On a new account, colours follow a new accent at once, and a lock screen picture no longer recolours the desktop.",
+        "Clicking a notification brings its app forward, and a chat message the same as the one before still shows.",
+        "The see-through choice in Settings > Appearance changes the apps' windows.",
+        "Restart installs the update even when it was pressed while the update was still downloading.",
+        "Media keys work, and Graphis opens the file you asked for.",
+        "fastfetch and other system tools call the system Tacit instead of Arch Linux.",
+        "On computers with NVIDIA graphics, Tacit turns on NVIDIA's own sleep and wake services."
+      ]
+    },
+    {
+      "version": "1.0.1",
+      "date": "2026-10-20",
+      "changes": [
+        "Copy and paste works between Thyris and every other app, both ways, pictures included.",
+        "Pages in Thyris can take files again, and sign-ins open in the notch.",
+        "Pages in Thyris no longer stay stretched after a window opens beside them or Thyris is resized.",
+        "Night light, screen recording, a desktop monitor's brightness and USB drives in Files work on every computer.",
+        "The keyboard and touchpad no longer stop answering, and the brightness keys change the screen again.",
+        "The emoji picker shows its emoji, in colour.",
+        "Thyris blocks ads with uBlock Origin Lite on every computer.",
+        "Updates show how far they are, and what changed in them.",
+        "Setup puts Tacit in the computer's start-up menu when it installs next to Windows."
+      ]
+    }
+  ]
+}

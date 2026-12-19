@@ -1,31 +1,32 @@
 # Tacit: installs Tacit (the core, on any computer). A laptop adds its device package (tacit-device-<model>).
-pkgname=tacit
-pkgver=1.2.20
+pkgname=universalos
+pkgver=1.3.0
 pkgrel=1
-pkgdesc="Tacit"
+pkgdesc="UniversalOS"
 arch=('any')
 url="https://github.com/ciscobugger/tacit-packages"
 license=('GPL-3.0-or-later')
 # the release's own parts at least this new, so an update to this Tacit brings them (its notes say what they fix);
 # tacit-keyring too, raised with every change of the signing keys, so a new subkey or a revocation reaches every computer
 # with Tacit (nothing else depends on it; one without it would fail to check packages a new subkey signed)
-depends=('tacit-shell>=0.2.1-86' 'tacit-session>=0.2.1-67' 'tacit-agent-host>=0.1.8' 'tacit-portal>=0.1.3-2' 'tacit-boot>=0.3.0-4' 'tacit-cpu-policy>=0.2.0'
-         'tacit-fonts' 'tacit-icons>=0.1.1' 'bluez>=5.87-2.1' 'tacit-foot' 'tacit-qt6-declarative' 'tacit-keyring>=20261022'
+depends=('universalos-shell>=0.2.1-54' 'universalos-session>=0.2.1-43' 'universalos-agent-host>=0.1.6' 'universalos-portal>=0.1.3-1' 'universalos-boot>=0.3.0-1' 'universalos-cpu-policy>=0.2.0'
+         'universalos-fonts' 'universalos-icons>=0.1.0' 'bluez>=5.87-2.1' 'universalos-foot' 'universalos-keyring>=20261022'
          'gvfs' 'gvfs-mtp')
 source=('notes.json')
 sha256sums=('SKIP')
-optdepends=('tacit-backup: the nightly encrypted backup'
-            'tacit-thyris: the browser'
-            'tacit-flow: dictation')
+optdepends=('universalos-backup: the nightly encrypted backup'
+            'universalos-thyris: the browser'
+            'universalos-flow: dictation')
 
 package() {
 	# the system's name as Tacit's own apps show it (Settings' About)
-	install -d "$pkgdir/usr/share/tacit"
-	printf 'NAME="Tacit"\nPRETTY_NAME="Tacit %s"\nVERSION="%s"\n' "$pkgver" "$pkgver" > "$pkgdir/usr/share/tacit/release"
+	install -d "$pkgdir/usr/share/universalos"
+	cp -a --no-preserve=ownership "$startdir/files/usr" "$pkgdir"
+	printf 'NAME="Tacit"\nPRETTY_NAME="Tacit %s"\nVERSION="%s"\n' "$pkgver" "$pkgver" > "$pkgdir/usr/share/universalos/release"
 	# and as everything else reads it (fastfetch, systemd, hostnamectl): /etc/os-release, a link Arch's filesystem package
 	# owns, points at this one; ID_LIKE=arch keeps what goes by "an Arch system" working. Arch's own stays at
 	# /usr/lib/os-release; the hooks point the link here after filesystem or tacit change, and back if tacit goes
-	install -d "$pkgdir/usr/lib/tacit" "$pkgdir/usr/share/libalpm/hooks"
+	install -d "$pkgdir/usr/lib/universalos" "$pkgdir/usr/share/libalpm/hooks"
 	cat > "$pkgdir/usr/lib/tacit/os-release" <<OS
 NAME="Tacit"
 PRETTY_NAME="Tacit $pkgver"
@@ -63,5 +64,5 @@ Exec = /usr/bin/ln -sfn ../usr/lib/os-release /etc/os-release
 HOOK
 	# what changed in each release, in plain words: Settings shows the one waiting (read out of the downloaded package
 	# before the restart) and this one after it, and the notch's "Updated to Tacit …" opens them
-	install -Dm644 "$srcdir/notes.json" "$pkgdir/usr/share/tacit/notes.json"
+	install -Dm644 "$srcdir/notes.json" "$pkgdir/usr/share/universalos/notes.json"
 }
