@@ -1,0 +1,41 @@
+#!/bin/sh
+# files-open [folder]: Files (Pinax), the shell's own panel, at a folder or as it was. The menu entry and the default
+# handler for folders run it.
+TACIT_SHELL=${TACIT_SHELL:-$HOME/.config/quickshell/tacit}  # the shell's folder (the package sets TACIT_SHELL)
+TACIT_BIN=${TACIT_BIN:-$HOME/.local/bin}
+rt="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+ipc_bin="$TACIT_BIN/tacit-ipc"
+ipc_run() {
+	if [ -x "$ipc_bin" ] && [ -d "$rt/quickshell/by-path" ]; then
+		"$ipc_bin" -p "$TACIT_SHELL" "$@" && return 0
+	fi
+	exec qs -p "$TACIT_SHELL" "$@"
+}
+if [ -n "${1:-}" ]; then
+	arg=$1
+	case "$arg" in
+	file://localhost/*) arg="/${arg#file://localhost/}" ;;
+	file:///*) arg="/${arg#file:///}" ;;
+	file://*) arg="${arg#file://}" ;;
+	esac
+	case "$arg" in
+	*%[0-9A-Fa-f][0-9A-Fa-f]*)
+		arg=$(printf '%s' "$arg" | awk '{
+			out = ""; rest = $0
+			while (match(rest, /%[0-9A-Fa-f][0-9A-Fa-f]/)) {
+				out = out substr(rest, 1, RSTART - 1) sprintf("%c", strtonum("0x" substr(rest, RSTART + 1, 2)))
+				rest = substr(rest, RSTART + 3)
+			}
+			printf "%s%s", out, rest
+		}')
+		;;
+	esac
+	target=$(realpath -- "$arg" 2>/dev/null || printf '%s' "$arg")
+	if [ -f "$target" ]; then
+		ipc_run ipc call files reveal "$target"
+		exit 0
+	fi
+	ipc_run ipc call files at "$target"
+	exit 0
+fi
+ipc_run ipc call files open

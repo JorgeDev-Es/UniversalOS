@@ -1,0 +1,5 @@
+{
+  "schemaVersion": 1,
+  "policy": "pinned-sha256-https-only",
+  "recipes": {}
+}

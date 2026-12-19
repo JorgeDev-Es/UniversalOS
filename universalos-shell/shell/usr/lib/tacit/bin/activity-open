@@ -1,0 +1,98 @@
+#!/bin/sh
+# activity-open [now|battery|disk|stuck:<pid>:<seconds>]   Activity, on that page, in front.
+#
+# One Activity window: warm opens hit IPC directly in one call; cold starts pass ACTIVITY_PAGE
+# at launch (zero redundant IPC or double reveal animation) and wait on ipc.sock without contention.
+TACIT_SHELL=${TACIT_SHELL:-$HOME/.config/quickshell/tacit}
+export QML_IMPORT_PATH="$HOME/.local/lib/qml${QML_IMPORT_PATH:+:$QML_IMPORT_PATH}"
+qml="$TACIT_SHELL/activity.qml"
+rt="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+log="$HOME/.cache/activity.log"
+page=${1:-now}
+ipc_bin="${TACIT_BIN:-$HOME/.local/bin}/tacit-ipc"
+use_fast_ipc=0
+[ -x "$ipc_bin" ] && [ -d "$rt/quickshell/by-path" ] && use_fast_ipc=1
+
+find_pid() {
+    for d in "$rt/quickshell/by-pid"/*; do
+        p=${d##*/}
+        [ -r "/proc/$p/cmdline" ] || continue
+        cmd=$(tr '\0' ' ' < "/proc/$p/cmdline" 2>/dev/null) || continue
+        case "$cmd" in
+        *" ipc "*) continue ;;
+        *"$qml"*|*"/activity.qml"*) printf '%s' "$p"; return 0 ;;
+        esac
+    done
+    return 1
+}
+
+focus_pid() {
+    [ -n "$1" ] || return 0
+    hyprctl tacitgrip reopen-pid "$1" >/dev/null 2>&1 || true
+    hyprctl dispatch "hl.dsp.focus({ window = \"pid:$1\" })" >/dev/null 2>&1
+}
+
+warm_call() {
+    if [ "$use_fast_ipc" = 1 ]; then
+        "$ipc_bin" -t 3000 -p "$qml" ipc call activity page "$page" >/dev/null 2>&1
+    else
+        timeout 3 qs -p "$qml" ipc call activity page "$page" >/dev/null 2>&1
+    fi
+}
+
+# Warm fast-path: single IPC call
+pid=$(find_pid)
+if [ -n "$pid" ] && warm_call; then
+    focus_pid "$pid"
+    exit 0
+fi
+
+# Cold start under single-launch lock
+lockfile="$rt/activity-app.lock"
+touch "$lockfile" 2>/dev/null && [ -w "$lockfile" ] || { echo "activity-open: cannot use $lockfile" >&2; exit 1; }
+exec 9>"$lockfile"
+flock 9
+
+pid=$(find_pid)
+if [ -n "$pid" ] && warm_call; then
+    flock -u 9
+    focus_pid "$pid"
+    exit 0
+fi
+
+mkdir -p "$HOME/.cache" 2>/dev/null
+[ -f "$log" ] && [ "$(wc -c < "$log")" -gt 2000000 ] &&
+    { tail -c 500000 "$log" > "$log.trim" && mv "$log.trim" "$log"; }
+
+ACTIVITY_PAGE="$page" setsid qs -n -p "$qml" >> "$log" 2>&1 &
+started=$!
+
+ready=0
+if [ "$use_fast_ipc" = 1 ]; then
+    "$ipc_bin" --pid "$started" -t 3000 --wait-ms 20000 ipc call activity state >/dev/null 2>&1 && ready=1
+else
+    end=$(( $(date +%s) + 20 ))
+    sock="$rt/quickshell/by-pid/$started/ipc.sock"
+    while [ "$(date +%s)" -lt "$end" ] && kill -0 "$started" 2>/dev/null && [ ! -S "$sock" ]; do
+        sleep 0.02
+    done
+    while [ "$(date +%s)" -lt "$end" ] && kill -0 "$started" 2>/dev/null; do
+        if out=$(timeout 12 qs -p "$qml" ipc call activity state 2>&1); then
+            case "$out" in
+            *"Not ready"*|*"Target not found"*) sleep 0.025 ;;
+            *) ready=1; break ;;
+            esac
+        else
+            sleep 0.025
+        fi
+    done
+fi
+
+flock -u 9
+if [ "$ready" != 1 ]; then
+    hyprctl notify -1 8000 "rgb(ff5555)" "Activity did not start - see $log" >/dev/null 2>&1
+    notify-send -u critical "Activity did not start" "See $log" >/dev/null 2>&1
+    exit 1
+fi
+focus_pid "$started"
+exit 0

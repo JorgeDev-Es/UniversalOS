@@ -1,0 +1,25 @@
+#!/bin/bash
+# For the shell at startup: every Claude session the hooks have seen, one per line,
+#   <id>\t<state>\t<cwd>\t<addr>\t<since-epoch-seconds>
+# Sessions whose process is gone are dropped (the hook's SessionEnd may have missed a kill).
+set -u
+dir=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/notch-sessions
+[ -d "$dir" ] || exit 0
+clients= listed=
+for f in "$dir"/*.state; do
+	[ -f "$f" ] || continue
+	sid=${f##*/}; sid=${sid%.state}
+	IFS=$'\t' read -r state cwd addr < "$f"
+	# still alive? the terminal window must still exist (clients listed once, on the first need); if hyprctl
+	# cannot answer (the compositor is not ready), nothing is dropped
+	if [ -n "${addr:-}" ] && [ -z "$listed" ]; then
+		listed=1
+		clients=$(hyprctl clients -j 2>/dev/null) || clients=""
+		case "$clients" in "["*) ;; *) clients="" ;; esac
+	fi
+	if [ -n "${addr:-}" ] && [ -n "$clients" ] && [[ $clients != *"\"address\": \"$addr\""* ]]; then
+		rm -f "$dir/$sid".*; continue
+	fi
+	printf '%s\t%s\t%s\t%s\t%s\n' "$sid" "$state" "$cwd" "${addr:-}" "$(stat -c %Y "$f")"
+done
+exit 0

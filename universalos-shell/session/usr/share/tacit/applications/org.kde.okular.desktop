@@ -1,0 +1,6 @@
+[Desktop Entry]
+# Tacit replaces this generic desktop utility with Viewer; hidden from search, menus and MIME handlers
+Type=Application
+Name=Okular
+Hidden=true
+NoDisplay=true

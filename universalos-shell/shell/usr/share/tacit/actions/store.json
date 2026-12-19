@@ -1,0 +1,261 @@
+{
+  "format": 1,
+  "app": "tacit.store",
+  "name": "Apps",
+  "exe": [
+    "quickshell"
+  ],
+  "actions": [
+    {
+      "id": "tacit.store.open",
+      "version": 1,
+      "name": "Open Apps",
+      "does": "Open the Tacit Apps store to browse or manage installed apps.",
+      "words": {
+        "en": [
+          "apps",
+          "store",
+          "app store",
+          "software",
+          "install apps"
+        ]
+      },
+      "risk": "reads",
+      "undo": {
+        "kind": "nothing"
+      },
+      "scope": {
+        "reads": [
+          "app"
+        ],
+        "app": "tacit.store"
+      },
+      "icon": "storefront",
+      "run": {
+        "provider": "shell",
+        "call": "store.present"
+      }
+    },
+    {
+      "id": "tacit.store.search",
+      "version": 1,
+      "name": "Search Apps",
+      "does": "Find apps available for Tacit by name or kind.",
+      "words": {
+        "en": [
+          "find app",
+          "search apps",
+          "browse store",
+          "get app"
+        ]
+      },
+      "params": [
+        {
+          "name": "query",
+          "type": "text",
+          "max": 200,
+          "required": true,
+          "help": "The app name or category to search for."
+        }
+      ],
+      "risk": "reads",
+      "undo": {
+        "kind": "nothing"
+      },
+      "scope": {
+        "reads": [
+          "app"
+        ],
+        "app": "tacit.store"
+      },
+      "icon": "search",
+      "run": {
+        "provider": "shell",
+        "call": "store.search",
+        "args": [
+          "{query}"
+        ]
+      }
+    },
+    {
+      "id": "tacit.store.installed",
+      "version": 1,
+      "name": "Show installed apps",
+      "does": "Open your installed apps and waiting app updates in Tacit Apps.",
+      "words": {
+        "en": [
+          "installed apps",
+          "my apps",
+          "yours",
+          "manage apps"
+        ]
+      },
+      "risk": "reads",
+      "undo": {
+        "kind": "nothing"
+      },
+      "scope": {
+        "reads": [
+          "app"
+        ],
+        "app": "tacit.store"
+      },
+      "icon": "apps",
+      "run": {
+        "provider": "shell",
+        "call": "store.page",
+        "args": [
+          "yours"
+        ]
+      }
+    },
+    {
+      "id": "tacit.store.discover",
+      "version": 1,
+      "name": "Browse Apps",
+      "does": "Show the Discover page in Tacit Apps.",
+      "words": {
+        "en": [
+          "discover apps",
+          "browse store",
+          "featured apps"
+        ]
+      },
+      "risk": "reads",
+      "undo": {
+        "kind": "nothing"
+      },
+      "scope": {
+        "reads": [
+          "app"
+        ],
+        "app": "tacit.store"
+      },
+      "icon": "explore",
+      "run": {
+        "provider": "shell",
+        "call": "store.page",
+        "args": [
+          "discover"
+        ]
+      }
+    },
+    {
+      "id": "tacit.store.install",
+      "version": 1,
+      "name": "Install an app",
+      "does": "Download and install an app from Tacit Apps.",
+      "words": {
+        "en": [
+          "install app",
+          "get app",
+          "add app",
+          "download app"
+        ]
+      },
+      "params": [
+        {
+          "name": "app_id",
+          "type": "text",
+          "max": 120,
+          "required": true,
+          "help": "The app identifier from Tacit Apps."
+        }
+      ],
+      "risk": "changes",
+      "undo": {
+        "kind": "inverse",
+        "action": "tacit.store.remove",
+        "values": {
+          "app_id": "{app_id}"
+        }
+      },
+      "scope": {
+        "changes": [
+          "app"
+        ],
+        "app": "tacit.store"
+      },
+      "available": {
+        "online": true
+      },
+      "icon": "download",
+      "long": true,
+      "run": {
+        "provider": "live",
+        "launch": "tacit-store.desktop"
+      }
+    },
+    {
+      "id": "tacit.store.remove",
+      "version": 1,
+      "name": "Remove an app",
+      "does": "Uninstall an app from this computer. Your own files stay untouched.",
+      "words": {
+        "en": [
+          "uninstall",
+          "remove app",
+          "delete app"
+        ]
+      },
+      "params": [
+        {
+          "name": "app_id",
+          "type": "text",
+          "max": 120,
+          "required": true,
+          "help": "The installed app identifier to remove."
+        }
+      ],
+      "risk": "removes",
+      "undo": {
+        "kind": "cannot"
+      },
+      "scope": {
+        "changes": [
+          "app"
+        ],
+        "app": "tacit.store"
+      },
+      "icon": "delete",
+      "long": true,
+      "ask": "The app will be uninstalled. You can install it again later.",
+      "run": {
+        "provider": "live",
+        "launch": "tacit-store.desktop"
+      }
+    },
+    {
+      "id": "tacit.store.update-all",
+      "version": 1,
+      "name": "Update all apps",
+      "does": "Install waiting updates for your apps.",
+      "words": {
+        "en": [
+          "update all apps",
+          "upgrade apps"
+        ]
+      },
+      "risk": "changes",
+      "undo": {
+        "kind": "cannot"
+      },
+      "scope": {
+        "changes": [
+          "app"
+        ],
+        "app": "tacit.store"
+      },
+      "available": {
+        "online": true
+      },
+      "icon": "update",
+      "long": true,
+      "ask": "Waiting updates will be installed now.",
+      "run": {
+        "provider": "live",
+        "launch": "tacit-store.desktop"
+      }
+    }
+  ]
+}

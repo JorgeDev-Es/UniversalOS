@@ -1,0 +1,346 @@
+{
+  "format": "1.1",
+  "app": "tacit.calendar",
+  "name": "Calendar",
+  "exe": [
+    "calendard"
+  ],
+  "schemes": [
+    "cal"
+  ],
+  "provider_caps": [
+    "entity_resolve",
+    "lens_query",
+    "invoke",
+    "focus_lens"
+  ],
+  "actions": [
+    {
+      "id": "tacit.calendar.list",
+      "version": 1,
+      "name": "List calendar events",
+      "does": "List upcoming or filtered events from your calendar.",
+      "words": {
+        "en": [
+          "calendar",
+          "events",
+          "schedule",
+          "agenda",
+          "meetings",
+          "list events"
+        ]
+      },
+      "params": [
+        {
+          "name": "since",
+          "type": "time",
+          "required": false,
+          "help": "Optional RFC 3339 start of the time window."
+        },
+        {
+          "name": "until",
+          "type": "time",
+          "required": false,
+          "help": "Optional RFC 3339 end of the time window."
+        },
+        {
+          "name": "query",
+          "type": "text",
+          "max": 500,
+          "required": false,
+          "help": "Optional text filter for event titles or locations."
+        },
+        {
+          "name": "limit",
+          "type": "number",
+          "min": 1,
+          "max": 200,
+          "step": 1,
+          "default": 50,
+          "required": false,
+          "help": "Maximum number of events to return."
+        }
+      ],
+      "risk": "reads",
+      "undo": {
+        "kind": "nothing"
+      },
+      "scope": {
+        "reads": [
+          "app"
+        ],
+        "app": "tacit.calendar"
+      },
+      "icon": "calendar_today",
+      "run": {
+        "provider": "live"
+      }
+    },
+    {
+      "id": "tacit.calendar.create",
+      "version": 1,
+      "name": "Create calendar event",
+      "does": "Add a new event with explicit RFC 3339 start and end times.",
+      "words": {
+        "en": [
+          "create event",
+          "add event",
+          "new event",
+          "schedule meeting",
+          "book calendar"
+        ]
+      },
+      "params": [
+        {
+          "name": "title",
+          "type": "text",
+          "max": 200,
+          "required": true,
+          "help": "Title of the calendar event."
+        },
+        {
+          "name": "start",
+          "type": "time",
+          "required": true,
+          "help": "Event start time in strict RFC 3339 format."
+        },
+        {
+          "name": "end",
+          "type": "time",
+          "required": true,
+          "help": "Event end time in strict RFC 3339 format."
+        },
+        {
+          "name": "location",
+          "type": "text",
+          "max": 300,
+          "required": false,
+          "help": "Optional event location or meeting room."
+        },
+        {
+          "name": "notes",
+          "type": "text",
+          "max": 4000,
+          "required": false,
+          "help": "Optional event notes."
+        }
+      ],
+      "risk": "changes",
+      "undo": {
+        "kind": "token"
+      },
+      "scope": {
+        "changes": [
+          "app"
+        ],
+        "app": "tacit.calendar"
+      },
+      "icon": "event_available",
+      "run": {
+        "provider": "live"
+      }
+    },
+    {
+      "id": "tacit.calendar.update",
+      "version": 1,
+      "name": "Update calendar event",
+      "does": "Change the title, time, or location of an existing calendar event.",
+      "words": {
+        "en": [
+          "update event",
+          "edit event",
+          "reschedule",
+          "move meeting"
+        ]
+      },
+      "params": [
+        {
+          "name": "uri",
+          "type": "ref",
+          "schemes": [
+            "cal"
+          ],
+          "required": true,
+          "help": "The cal:// URI of the event to update."
+        },
+        {
+          "name": "title",
+          "type": "text",
+          "max": 200,
+          "required": false,
+          "help": "Optional updated event title."
+        },
+        {
+          "name": "start",
+          "type": "time",
+          "required": false,
+          "help": "Optional updated RFC 3339 start time."
+        },
+        {
+          "name": "end",
+          "type": "time",
+          "required": false,
+          "help": "Optional updated RFC 3339 end time."
+        },
+        {
+          "name": "location",
+          "type": "text",
+          "max": 300,
+          "required": false,
+          "help": "Optional updated event location."
+        },
+        {
+          "name": "notes",
+          "type": "text",
+          "max": 4000,
+          "required": false,
+          "help": "Optional updated event notes."
+        }
+      ],
+      "concurrency": "rev",
+      "risk": "changes",
+      "undo": {
+        "kind": "token"
+      },
+      "scope": {
+        "changes": [
+          "param:uri",
+          "app"
+        ],
+        "app": "tacit.calendar"
+      },
+      "icon": "edit_calendar",
+      "run": {
+        "provider": "live"
+      }
+    },
+    {
+      "id": "tacit.calendar.invite-external",
+      "version": 1,
+      "name": "Invite attendee to event",
+      "does": "Send a calendar invitation to an external email address.",
+      "words": {
+        "en": [
+          "invite attendee",
+          "send invite",
+          "calendar invite",
+          "add guest"
+        ]
+      },
+      "params": [
+        {
+          "name": "uri",
+          "type": "ref",
+          "schemes": [
+            "cal"
+          ],
+          "required": true,
+          "help": "The cal:// URI of the event."
+        },
+        {
+          "name": "attendee_email",
+          "type": "text",
+          "max": 320,
+          "required": true,
+          "help": "Email address of the external attendee to invite."
+        }
+      ],
+      "concurrency": "rev",
+      "commit_hold_ms": 7000,
+      "risk": "outside",
+      "undo": {
+        "kind": "cannot"
+      },
+      "scope": {
+        "changes": [
+          "param:uri",
+          "app"
+        ],
+        "app": "tacit.calendar"
+      },
+      "ask": "Sending calendar invites reaches outside this computer.",
+      "icon": "person_add",
+      "run": {
+        "provider": "live"
+      }
+    },
+    {
+      "id": "tacit.calendar.cancel-hold",
+      "version": 1,
+      "name": "Cancel queued calendar invite",
+      "does": "Cancel a queued external calendar invite during its hold window before commit.",
+      "words": {
+        "en": [
+          "cancel invite",
+          "undo invite",
+          "cancel hold",
+          "stop invite"
+        ]
+      },
+      "params": [
+        {
+          "name": "hold_token",
+          "type": "text",
+          "max": 128,
+          "required": true,
+          "help": "The outbox hold token returned when queueing an external invite."
+        }
+      ],
+      "risk": "changes",
+      "undo": {
+        "kind": "harmless"
+      },
+      "scope": {
+        "changes": [
+          "app"
+        ],
+        "app": "tacit.calendar"
+      },
+      "icon": "cancel_schedule_send",
+      "run": {
+        "provider": "live"
+      }
+    },
+    {
+      "id": "tacit.calendar.delete",
+      "version": 1,
+      "name": "Delete calendar event",
+      "does": "Remove an existing calendar event by URI with optimistic concurrency.",
+      "words": {
+        "en": [
+          "delete event",
+          "remove event",
+          "cancel meeting",
+          "cancel event"
+        ]
+      },
+      "params": [
+        {
+          "name": "uri",
+          "type": "ref",
+          "schemes": [
+            "cal"
+          ],
+          "required": true,
+          "help": "The cal:// URI of the event to delete."
+        }
+      ],
+      "concurrency": "rev",
+      "risk": "removes",
+      "undo": {
+        "kind": "token"
+      },
+      "scope": {
+        "changes": [
+          "param:uri",
+          "app"
+        ],
+        "app": "tacit.calendar"
+      },
+      "icon": "event_busy",
+      "run": {
+        "provider": "live"
+      }
+    }
+  ]
+}

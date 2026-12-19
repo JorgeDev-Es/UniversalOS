@@ -1,0 +1,6 @@
+[Desktop Entry]
+# Tacit replaces this generic desktop utility with Help; hidden from search, menus and MIME handlers
+Type=Application
+Name=Help
+Hidden=true
+NoDisplay=true

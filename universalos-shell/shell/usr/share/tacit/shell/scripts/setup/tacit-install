@@ -1,0 +1,911 @@
+#!/usr/bin/env python3
+# tacit-install: Tacit onto a disk, from Tacit's live system. Run as root by setupd.py (sudo); talks JSON lines.
+#   in:  {"disk": "/dev/vda", "place": "instead"}  the disk to erase, once; or
+#        {"disk": ..., "place": "next", "keep": N}  next to what is on it: in its biggest free stretch, or in room made by
+#                                                 shrinking Windows to N bytes (keep: null uses free room only)
+#        {"place": "manual", "root": "/dev/sda3", "efi": "/dev/nvme0n1p1", "boot": null|"/dev/sda2"}  onto partitions the
+#                                                 person chose (Setup's "Choose partitions myself"): root is erased and
+#                                                 becomes Tacit's (ext4); efi, an EFI partition, is shared and never
+#                                                 formatted; boot, optional, is erased and becomes Tacit's start-up files
+#                                                 (FAT, XBOOTLDR) where the EFI partition has too little room for them
+#        {"answers": {name, password, language, layout}}   the person, whenever Setup has them (the install waits for
+#                                                 them only at its last step); the password never reaches a log
+#   out: {"state": "running", "done": 0.42, "step": "copying"}, then {"state": "done"} ("other": "Windows" when Windows on
+#        another disk can still be chosen at start) or
+#        {"state": "failed", "reason": "...", "untouched": true|false}  (untouched: nothing on the disk was changed yet)
+# Next to another system: Windows (NTFS) is shrunk with ntfsresize and its partition entry with sfdisk, keeping its
+# identity; Tacit gets a boot partition (XBOOTLDR, 1 GiB, FAT) and its own (ext4) in the free room, and systemd-boot goes
+# into the disk's EFI partition, which is not formatted. systemd-boot lists Windows by itself; holding Space shows it.
+# Refused before anything changes: no GPT or no EFI partition, BitLocker, a Windows that did not shut down fully (Fast
+# Startup's hibernation or a volume due a check), or less than 32 GB of room for Tacit.
+# Instead: a GPT disk with an EFI partition (1 GiB) and Tacit (ext4, the rest); the live system's own image copied
+# onto it (offline, exactly what ran from the stick), the live system's own parts taken out (/usr/share/tacit/live-files,
+# written when the ISO is made), its kernel's initramfs made again, systemd-boot, the person's account, language and
+# keyboard, the Wi-Fi network joined in Setup; NVIDIA's driver only where there is an NVIDIA card. UEFI computers only,
+# for now.
+# It refuses anything but Tacit's live system (/run/archiso), the stick it runs from, and a disk with anything mounted.
+import glob, json, os, re, shutil, subprocess, sys, time, traceback
+
+TARGET = "/mnt/tacit"
+state = {"touched": False, "t0": time.time(), "step": "disk"}
+ESP = "c12a7328-f81f-11d2-ba4b-00a0c93ec93b"
+WINDOWS_DATA = "ebd0a0a2-b9e5-4433-87c0-68b6b72699c7"
+MIN_TACIT = 32 * 1000 ** 3              # setupd.py offers "next to" from this much room (Tacit is about 7 GB)
+WINDOWS_SPARE = 20 * 1000 ** 3          # Windows keeps at least this much free after shrinking
+
+
+def say(obj):
+    sys.stdout.write(json.dumps(obj, separators=(",", ":")) + "\n")
+    sys.stdout.flush()
+
+
+def progress(done, step):
+    state["step"] = step
+    say({"state": "running", "done": round(done, 3), "step": step})
+
+
+class Refused(Exception):
+    pass
+
+
+def sh(*cmd, inp=None):
+    r = subprocess.run(cmd, input=inp, capture_output=True, text=True)
+    if r.returncode != 0:
+        raise Refused(f"{cmd[0]} failed: {(r.stderr or r.stdout).strip()[-300:]}")
+    return r.stdout
+
+
+def chroot(*cmd, inp=None):
+    return sh("arch-chroot", TARGET, *cmd, inp=inp)
+
+
+def boot_entry(disk, efi, suffix):
+    """The firmware's own entry for Tacit, and its place in the boot order. bootctl writes one, but it treats its own
+    failure to write EFI variables as a warning and still reports success in a chroot ("Running in a chroot, enabling
+    --graceful."): the files and the partitions appear, the entry does not, and the computer starts Windows only. The
+    first person to hit this fixed it by hand with efibootmgr (2026-10-18), so the entry is read back from the live
+    system, where the firmware's variables are, and made when it is missing; Tacit is kept first in the boot order, as
+    Setup promises, so the computer starts Tacit and Windows is a Space keypress away. Windows's own entry names this
+    same EFI partition, so the entry looked for is one that starts systemd-boot on it (bootctl's, or the one made
+    here)."""
+    loader = f"\\EFI\\systemd\\systemd-boot{suffix}.efi"
+    guid = sh("blkid", "-s", "PARTUUID", "-o", "value", efi).strip().lower()
+
+    def entry():
+        return next((line for line in sh("efibootmgr", "-v").splitlines()
+                     if guid and guid in line.lower() and loader.lower() in line.lower()), "")
+
+    found = entry()
+    if not found:
+        number = int(re.search(r"(\d+)$", efi).group(1))
+        sh("efibootmgr", "--create", "--disk", disk, "--part", str(number), "--label", "Tacit",
+           "--loader", loader, "--unicode")
+        found = entry()
+        if not found:
+            raise Refused("the firmware did not take Tacit's boot entry")
+    boot = re.match(r"Boot([0-9A-Fa-f]{4})", found.strip()).group(1).lower()
+    order = re.search(r"(?im)^BootOrder:\s*([0-9A-Fa-f,]+)", sh("efibootmgr", "-v"))
+    if order and order.group(1).split(",")[0].lower() != boot:
+        sh("efibootmgr", "--bootorder", ",".join([boot] + [n for n in order.group(1).split(",") if n.lower() != boot]))
+    # The first start is also asked for outright (BootNext, used once): some firmware puts its own entry for the other
+    # system back at the head of the order, and a computer installed beside another Linux went to that system's GRUB.
+    # BootNext is followed where the order is not, and is gone after that start. It is best effort, and the order is
+    # read back so a firmware that did not keep it is in the record (/tmp/tacit-install.log) rather than unseen.
+    subprocess.run(["efibootmgr", "--bootnext", boot], capture_output=True)
+    kept = re.search(r"(?im)^BootOrder:\s*([0-9A-Fa-f,]+)", sh("efibootmgr", "-v"))
+    if not kept or kept.group(1).split(",")[0].lower() != boot:
+        print(f"the firmware did not keep Tacit first in its boot order (BootOrder: {kept.group(1) if kept else 'none'}); "
+              f"Boot{boot.upper()} is set for the next start only", file=sys.stderr)
+
+
+def partitions(disk):
+    out = sh("lsblk", "-nrpo", "NAME,TYPE", disk)
+    return [l.split()[0] for l in out.splitlines() if l.split()[1:] == ["part"]]
+
+
+def check(disk):
+    if not os.path.isdir("/run/archiso"):
+        raise Refused("this is not Tacit's live system")
+    # without the firmware's own interfaces (the stick started in legacy mode) the start-up entry cannot be written,
+    # and the result is a computer that starts Windows and never Tacit: refuse before the disk is changed at all,
+    # and check the variables really are readable as well as present
+    if not os.path.isdir("/sys/firmware/efi/efivars"):
+        raise Refused("this computer started the stick without UEFI, so Tacit's start-up entry cannot be written; start the stick again from the UEFI boot menu")
+    sh("efibootmgr", "-v")
+    if not re.fullmatch(r"/dev/(nvme\d+n\d+|[sv]d[a-z]+|mmcblk\d+)", disk or ""):
+        raise Refused(f"not a whole disk: {disk}")
+    info = json.loads(sh("lsblk", "-J", "-b", "-o", "NAME,TYPE,MOUNTPOINTS,SIZE", disk))["blockdevices"][0]
+    if info["type"] != "disk":
+        raise Refused(f"{disk} is not a disk")
+    if info["size"] < 32 * 1000 ** 3:
+        raise Refused("the disk is smaller than 32 GB")
+    for d in [info] + info.get("children", []):
+        if any(m for m in (d.get("mountpoints") or []) if m):
+            raise Refused(f"{d['name']} is in use")
+    boot = sh("findmnt", "-nro", "SOURCE", "/run/archiso/bootmnt").strip() if os.path.ismount("/run/archiso/bootmnt") else ""
+    if boot and sh("lsblk", "-nrpso", "NAME", boot).split()[-1] == disk:
+        raise Refused("that is the stick Tacit runs from")
+
+
+EFI_ROOM = 250 * 1000 ** 2          # a kernel and its initramfs, with room for the next update's
+BOOT_MIN = 500 * 1000 ** 2
+
+
+def lsblk_one(dev):
+    return json.loads(sh("lsblk", "-J", "-b", "-p", "-o", "NAME,TYPE,PKNAME,SIZE,MOUNTPOINTS,PARTTYPE,FSTYPE,PTTYPE", dev))["blockdevices"][0]
+
+
+def set_type(dev, gpt, dos, label):
+    """A chosen partition's type, in its own table's terms: sgdisk would turn an MBR disk into GPT."""
+    info = lsblk_one(dev)
+    number = re.search(r"(\d+)$", dev).group(1)
+    if info.get("pttype") == "gpt":
+        sh("sfdisk", "-q", "--part-type", info["pkname"], number, gpt)
+        sh("sfdisk", "-q", "--part-label", info["pkname"], number, label)
+    else:
+        sh("sfdisk", "-q", "--part-type", info["pkname"], number, dos)
+    sh("partprobe", info["pkname"])
+    sh("udevadm", "settle")
+
+
+def check_manual(root, efi, boot):
+    """Each partition the person chose, before anything changes: a partition (not a disk) on a disk inside this
+    computer, not the stick, nothing mounted; Tacit's at least 32 GB; efi an EFI partition (FAT); boot, when there is
+    one, at least 500 MB; no two the same. Returns the disk of root and the disk of efi."""
+    picked = [d for d in (root, efi, boot) if d]
+    if len(set(picked)) != len(picked):
+        raise Refused("the same partition was chosen twice")
+    disks = {}
+    for dev in picked:
+        if not re.fullmatch(r"/dev/(nvme\d+n\d+p\d+|[sv]d[a-z]+\d+|mmcblk\d+p\d+)", dev or ""):
+            raise Refused(f"not a partition: {dev}")
+        info = lsblk_one(dev)
+        if info["type"] != "part":
+            raise Refused(f"{dev} is not a partition")
+        if any(m for m in (info.get("mountpoints") or []) if m):
+            raise Refused(f"{dev} is in use")
+        disk = info["pkname"]
+        check(disk) if dev == root else check_disk_only(disk)
+        disks[dev] = (disk, info)
+    if disks[root][1]["size"] < MIN_TACIT:
+        raise Refused("the partition for Tacit is smaller than 32 GB")
+    if (disks[efi][1].get("parttype") or "").lower() != ESP:
+        raise Refused(f"{efi} is not an EFI partition")
+    if fstype(efi) != "vfat":
+        raise Refused(f"{efi} is not formatted FAT, as an EFI partition must be")
+    if (disks[root][1].get("parttype") or "").lower() == ESP:
+        raise Refused("the partition for Tacit is an EFI partition")
+    # systemd-boot looks for the boot partition only on the disk it was started from
+    if boot and disks[boot][0] != disks[efi][0]:
+        raise Refused("the boot partition must be on the same disk as the EFI partition")
+    if boot and disks[boot][1]["size"] < BOOT_MIN:
+        raise Refused("the boot partition is smaller than 500 MB")
+    if boot and (disks[boot][1].get("parttype") or "").lower() == ESP:
+        raise Refused("the boot partition is an EFI partition; choose it as the EFI partition instead")
+    return disks[root][0], disks[efi][0]
+
+
+def check_disk_only(disk):
+    """For a disk that only holds the shared EFI partition or the boot partition: not the stick."""
+    boot = sh("findmnt", "-nro", "SOURCE", "/run/archiso/bootmnt").strip() if os.path.ismount("/run/archiso/bootmnt") else ""
+    if boot and sh("lsblk", "-nrpso", "NAME", boot).split()[-1] == disk:
+        raise Refused("that is the stick Tacit runs from")
+
+
+TACIT_START_FILES = ("vmlinuz-linux", "initramfs-linux.img")    # what Tacit writes at the top of a shared EFI partition
+
+
+def root_ids(root):
+    """The ways a boot entry's root= can name this partition."""
+    ids = {root}
+    for key in ("UUID", "PARTUUID"):
+        v = subprocess.run(["blkid", "-s", key, "-o", "value", root], capture_output=True, text=True).stdout.strip()
+        if v:
+            ids.add(f"{key}={v}".lower())
+    return ids
+
+
+def start_files_taken(mnt, ids):
+    """Whether another system keeps start-up files under the names Tacit's take. Other names stay beside Tacit's
+    (CachyOS's initramfs-linux-cachyos.img, an LTS or Zen kernel): every initramfs-linux* used to count, so a person
+    replacing CachyOS was refused (Discord, OYINOS, 2026-11-12). Files whose boot entries all start the partition Tacit
+    goes on (`ids`: the system being replaced, or an earlier Tacit there) are left over and are replaced."""
+    clash = {n for n in TACIT_START_FILES if os.path.exists(f"{mnt}/{n}")}
+    if not clash:
+        return False
+    claimed = set()
+    for entry in glob.glob(f"{mnt}/loader/entries/*.conf"):
+        try:
+            lines = open(entry, errors="replace").read().splitlines()
+        except OSError:
+            return True
+        files = {l.split(None, 1)[1].strip().lstrip("/") for l in lines if l.split(None, 1)[:1] in (["linux"], ["initrd"]) and len(l.split(None, 1)) > 1}
+        if not files & clash:
+            continue
+        roots = {m.lower() for l in lines if l.startswith("options") for m in re.findall(r"\broot=(\S+)", l)}
+        if not roots or not roots <= ids:
+            return True
+        claimed |= files & clash
+    # files no systemd-boot entry speaks for (another boot loader's) are kept: they may still start something
+    return claimed != clash
+
+
+def efi_room(efi, root=None):
+    """Free bytes on the EFI partition, and whether another system's start-up files there would be replaced by Tacit's
+    (start_files_taken), read with it mounted read-only for a moment."""
+    mnt = "/mnt/tacit-efi-check"
+    os.makedirs(mnt, exist_ok=True)
+    sh("mount", "-o", "ro", efi, mnt)
+    try:
+        st = os.statvfs(mnt)
+        return st.f_bavail * st.f_frsize, start_files_taken(mnt, root_ids(root) if root else set())
+    finally:
+        subprocess.run(["umount", mnt], capture_output=True)
+
+
+def part_dev(disk, n):
+    return f"{disk}p{n}" if disk[-1].isdigit() else f"{disk}{n}"
+
+
+def table(disk):
+    return json.loads(sh("sfdisk", "--json", disk))["partitiontable"]
+
+
+def gaps(t):
+    """The disk's free stretches in sectors, (first, last), starting on a 1 MiB boundary."""
+    align = max(1, 1024 * 1024 // t["sectorsize"])
+    out, at = [], t["firstlba"]
+    for start, size in sorted((p["start"], p["size"]) for p in t["partitions"]) + [(t["lastlba"] + 1, 0)]:
+        first = -(-at // align) * align
+        if start - 1 >= first:
+            out.append((first, start - 1))
+        at = max(at, start + size)
+    return out
+
+
+def fstype(dev):
+    return subprocess.run(["blkid", "-s", "TYPE", "-o", "value", dev], capture_output=True, text=True).stdout.strip()
+
+
+def windows_shrink(t, keep):
+    """How Windows's own partition (the biggest NTFS one) goes down to keep bytes: (partition, sectors), None when it is
+    that small already. Refuses a Windows that must not be resized."""
+    ntfs = [p for p in t["partitions"] if p["type"].lower() == WINDOWS_DATA and fstype(p["node"]) == "ntfs"]
+    if not ntfs:
+        raise Refused("there is no Windows partition to make room in")
+    win = max(ntfs, key=lambda p: p["size"])
+    node, ss = win["node"], t["sectorsize"]
+    # a volume due a check, or one Fast Startup hibernated, has state Windows keeps in memory: never resized. The
+    # hibernation image sits on the system volume and caches every NTFS volume's state, so each one is looked at.
+    for p in ntfs:
+        i = subprocess.run(["ntfsresize", "--info", "--no-action", p["node"]], input="", capture_output=True, text=True)
+        h = subprocess.run(["sh", "-c", 'ntfscat "$1" hiberfil.sys 2>/dev/null | head -c 4', "sh", p["node"]], capture_output=True).stdout.lower()
+        if i.returncode != 0 or h == b"hibr":
+            raise Refused("Windows did not shut down fully, or has a disk check waiting")
+        if p is win:
+            info = i
+    m = re.search(r"You might resize at (\d+) bytes", info.stdout)
+    if not m:
+        raise Refused("ntfsresize did not say how small Windows can be")
+    align = max(1, 1024 * 1024 // ss)
+    sectors = int(keep) // ss // align * align
+    if sectors * ss < int(m.group(1)) + WINDOWS_SPARE:
+        raise Refused("Windows needs more room than that")
+    return (win, sectors) if sectors < win["size"] else None
+
+
+def shrink_windows(disk, win, sectors, ss):
+    """The volume with ntfsresize, then its partition entry."""
+    node, size = win["node"], sectors * ss
+    sh("ntfsresize", "--no-action", "--force", "--size", str(size), node, inp="")
+    # from here the disk is changed: the volume first, then its partition entry (same start, GUID, name and type)
+    state["touched"] = True
+    sh("ntfsresize", "--force", "--size", str(size), node, inp="")
+    number = int(re.search(r"(\d+)$", node).group(1))
+    sh("sfdisk", "--no-reread", "--no-tell-kernel", "-q", "-N", str(number), disk, inp=f"{win['start']},{sectors}\n")
+
+
+def make_room(disk, keep):
+    """Tacit's boot partition and its own in the biggest free stretch, after shrinking Windows when asked.
+    Returns the EFI partition, the boot partition and Tacit's."""
+    t = table(disk)
+    if t.get("label") != "gpt":
+        raise Refused("the disk does not use GPT")
+    esp = [p["node"] for p in t["partitions"] if p["type"].lower() == ESP]
+    if not esp:
+        raise Refused("the disk has no EFI partition")
+    if any(fstype(p["node"]) == "BitLocker" for p in t["partitions"]):
+        raise Refused("BitLocker is on")
+    ss = t["sectorsize"]
+    shrink = windows_shrink(t, keep) if keep else None
+    # the room there will be, worked out before anything changes
+    planned = dict(t, partitions=[dict(p, size=shrink[1]) if shrink and p is shrink[0] else p for p in t["partitions"]])
+    first, last = max(gaps(planned), key=lambda g: g[1] - g[0])
+    if (last - first + 1) * ss < MIN_TACIT:
+        raise Refused("there is not enough room for Tacit")
+    if shrink:
+        # Windows's clock setting is read first, for windows_clock(): ntfsresize marks the volume it shrinks for a check
+        state["utc"] = windows_utc()
+        shrink_windows(disk, *shrink, ss)
+        t = table(disk)
+        first, last = max(gaps(t), key=lambda g: g[1] - g[0])
+    taken = {int(re.search(r"(\d+)$", p["node"]).group(1)) for p in t["partitions"]}
+    boot_n, root_n = [n for n in range(1, 129) if n not in taken][:2]
+    boot_last = first + 1024 ** 3 // ss - 1
+    state["touched"] = True
+    sh("sgdisk", f"-n{boot_n}:{first}:{boot_last}", f"-t{boot_n}:ea00", f"-c{boot_n}:Tacit boot",
+       f"-n{root_n}:{boot_last + 1}:{last}", f"-t{root_n}:8304", f"-c{root_n}:Tacit", disk)
+    state["made"] = (disk, first, last, ((boot_n, "Tacit boot"), (root_n, "Tacit")))
+    return esp[0], part_dev(disk, boot_n), part_dev(disk, root_n)
+
+
+def unmake():
+    """Tacit's two partitions next to another system, made by this run, taken away again when it stops before Tacit is
+    what the computer starts: left, they held the free room, and Try again offered to shrink Windows a second time beside
+    them. Both or neither, and only while each is still the one made here (its number and name, inside the stretch that
+    was free) with nothing mounted from it; Windows keeps the size it was given. What is left is said in the log."""
+    made = state.pop("made", None)
+    if not made:
+        return
+    disk, first, last, parts = made
+    try:
+        now = {p["node"]: p for p in table(disk)["partitions"]}
+        for n, name in parts:
+            p = now.get(part_dev(disk, n))
+            if not p or p.get("name") != name or p["start"] < first or p["start"] + p["size"] - 1 > last:
+                raise Refused(f"{part_dev(disk, n)} is not the partition this install made")
+            if sh("lsblk", "-nro", "MOUNTPOINTS", p["node"]).strip():
+                raise Refused(f"{p['node']} is in use")
+        sh("sgdisk", *[f"-d{n}" for n, _ in parts], disk)
+        subprocess.run(["partprobe", disk], capture_output=True)
+        subprocess.run(["udevadm", "settle"], capture_output=True)
+        print("removed the partitions this install made: " + " ".join(part_dev(disk, n) for n, _ in parts), file=sys.stderr)
+    except Exception as e:      # the failure is still told to Setup
+        print(f"the partitions this install made are left: {e}", file=sys.stderr)
+
+
+def image():
+    found = glob.glob("/run/archiso/copytoram/airootfs.sfs") + glob.glob("/run/archiso/bootmnt/*/x86_64/airootfs.sfs")
+    if not found:
+        raise Refused("the live system's image is not there")
+    return found[0]
+
+
+def windows_utc():
+    """Whether Windows keeps the clock in UTC, as windows-utc reads it from each Windows partition."""
+    try:
+        return subprocess.run(["python3", "-I", os.path.join(os.path.dirname(os.path.abspath(__file__)), "windows-utc")],
+                              capture_output=True, timeout=300).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def windows_clock():
+    """Windows keeps the computer's clock in local time and Linux in UTC, so after Tacit Windows showed the time hours off
+    (VIProto, 2026-10-26). With Windows on the computer Tacit keeps it in local time too, as Ubuntu's installer does, unless
+    Windows was set to keep it in UTC (RealTimeIsUniversal in its registry, which windows-utc reads from its partition,
+    before make_room() shrinks it when it does): then in UTC, as both had it. This is the file timedatectl set-local-rtc
+    writes, which does not work inside the install's chroot."""
+    utc = state["utc"] if "utc" in state else windows_utc()
+    with open(f"{TARGET}/etc/adjtime", "w") as f:
+        f.write("0.0 0 0\n0\n" + ("UTC" if utc else "LOCAL") + "\n")
+
+
+def windows_elsewhere(disk):
+    """Instead, on a disk of its own while Windows is on another (Setup's disk list, 2026-10-18): Windows's loader copied
+    from that disk's EFI partition into Tacit's, where systemd-boot lists it by itself, so holding Space still shows
+    Windows. Its boot data names Windows's partition by that partition's own id, so it starts from this copy. True when
+    copied; a failure here never stops the install."""
+    mnt = "/mnt/tacit-other-efi"
+    try:
+        for d in json.loads(sh("lsblk", "-J", "-p", "-o", "NAME,TYPE,PARTTYPE"))["blockdevices"]:
+            if d["name"] == disk or d.get("type") != "disk":
+                continue
+            for p in d.get("children") or []:
+                if (p.get("parttype") or "").lower() != ESP:
+                    continue
+                os.makedirs(mnt, exist_ok=True)
+                if subprocess.run(["mount", "-o", "ro", p["name"], mnt], capture_output=True).returncode != 0:
+                    continue
+                try:
+                    if os.path.isfile(f"{mnt}/EFI/Microsoft/Boot/bootmgfw.efi"):
+                        shutil.copytree(f"{mnt}/EFI/Microsoft", f"{TARGET}/boot/EFI/Microsoft", dirs_exist_ok=True)
+                        return True
+                finally:
+                    subprocess.run(["umount", mnt], capture_output=True)
+    except (Refused, OSError, ValueError, KeyError):
+        pass
+    return False
+
+
+def boot_entries(partuuid, offset, crypt_uuid=None, systemd_initrd=True):
+    """Tacit's boot entry, and "Tacit (safe start)" beside it: the same system with only the options it needs (no quiet or
+    splash, so what goes wrong shows), never the default, in the menu Space shows at start as Windows is. With loader.conf's
+    editor off, a kernel option added to tacit.conf that stops the start (video=, Discord, OYINOS, 2026-11-13: a blank
+    screen) otherwise needed the stick to undo. tacit-session's update writes the same entry on computers set up before."""
+    if crypt_uuid:
+        if systemd_initrd:
+            root_opt = f"rd.luks.name={crypt_uuid}=tacit_root root=/dev/mapper/tacit_root"
+        else:
+            root_opt = f"cryptdevice=UUID={crypt_uuid}:tacit_root root=/dev/mapper/tacit_root"
+        resume = f" resume=/dev/mapper/tacit_root resume_offset={offset}" if offset is not None else ""
+    else:
+        root_opt = f"root=PARTUUID={partuuid}"
+        resume = f" resume=PARTUUID={partuuid} resume_offset={offset}" if offset is not None else ""
+    os.makedirs(f"{TARGET}/boot/loader/entries", exist_ok=True)
+    with open(f"{TARGET}/boot/loader/entries/tacit.conf", "w") as f:
+        f.write(f"title Tacit\nlinux /vmlinuz-linux\ninitrd /initramfs-linux.img\noptions {root_opt} rw quiet splash loglevel=1 rd.udev.log_level=0 udev.log_level=0 systemd.show_status=false rd.systemd.show_status=false vt.global_cursor_default=0{resume}\n")
+    with open(f"{TARGET}/boot/loader/entries/tacit-safe.conf", "w") as f:
+        f.write(f"title Tacit (safe start)\nlinux /vmlinuz-linux\ninitrd /initramfs-linux.img\noptions {root_opt} rw{resume}\n")
+
+
+def enable_encrypt_hook(target_root=TARGET):
+    """Insert sd-encrypt (for systemd initramfs) or encrypt (for busybox udev initramfs) before filesystems in
+    mkinitcpio.conf. Returns True when the initramfs uses the systemd hook."""
+    conf_path = f"{target_root}/etc/mkinitcpio.conf"
+    if not os.path.isfile(conf_path):
+        return True
+    conf = open(conf_path).read()
+    is_systemd = [True]
+    def add_hook(m):
+        hooks = m.group(1).split()
+        use_sd = "systemd" in hooks
+        is_systemd[0] = use_sd
+        wanted = "sd-encrypt" if use_sd else "encrypt"
+        if wanted in hooks:
+            return m.group(0)
+        idx = hooks.index("filesystems") if "filesystems" in hooks else len(hooks)
+        hooks.insert(idx, wanted)
+        return f"HOOKS=({' '.join(hooks)})"
+    updated = re.sub(r"^HOOKS=\(([^)]*)\)", add_hook, conf, count=1, flags=re.M)
+    with open(conf_path, "w") as f:
+        f.write(updated)
+    return is_systemd[0]
+
+
+def encrypt_root(root, passphrase):
+    """Format root partition with LUKS2 and open /dev/mapper/tacit_root. Passphrase goes only over stdin."""
+    if not passphrase or len(passphrase) < 8:
+        raise Refused("the encryption passphrase must be at least 8 characters")
+    if not shutil.which("cryptsetup"):
+        raise Refused("disk encryption is not available on this live stick")
+    sh("cryptsetup", "luksFormat", "--type", "luks2", "--batch-mode", "--key-file", "-", root, inp=passphrase)
+    sh("cryptsetup", "open", "--key-file", "-", root, "tacit_root", inp=passphrase)
+    state["luks_open"] = True
+    crypt_uuid = sh("cryptsetup", "luksUUID", root).strip()
+    if not crypt_uuid:
+        raise Refused("could not read the encryption UUID for the disk")
+    return "/dev/mapper/tacit_root", crypt_uuid
+
+
+def mirrors():
+    """Tacit's tested copy of Arch (mirror.tacitos.co: Arch as it was on the day Tacit's update was tested): an update, from
+    Restart or from pacman in a terminal, installs that set and nothing newer. Below it, for when it is slow or down, Arch's
+    own archive of that same day (tacit-session's arch-day, which its update keeps the line on), never a live mirror: one
+    there took Hyprland past what the plugins are built for (Discord, 2026-11-14: 0.57.2, no line on windows). The list
+    Arch's package installs has every server commented out, and the stick's list was one of the live system's files:
+    without this no update could come."""
+    if os.uname().machine == "aarch64":
+        text = "Server = http://mirror.archlinuxarm.org/$arch/$repo\n"
+    else:
+        text = ("# Tacit: Arch as Tacit tested it. Updates come through here, from Restart or from pacman.\n"
+                "Server = https://mirror.tacitos.co/$repo/os/$arch\n")
+        try:
+            day = open(f"{TARGET}/usr/share/tacit/arch-day").read().strip()
+        except OSError:
+            day = ""
+        if re.fullmatch(r"20\d\d/[01]\d/[0-3]\d", day):
+            text += ("# Tacit: when it is slow or down, Arch's own archive of that same day. Each update keeps it on Tacit's day.\n"
+                     f"Server = https://archive.archlinux.org/repos/{day}/$repo/os/$arch\n")
+    with open(f"{TARGET}/etc/pacman.d/mirrorlist", "w") as f:
+        f.write(text)
+
+
+def install(disk, place, keep, manual=None):
+    encrypt = bool((manual or {}).get("encrypt"))
+    encrypt_passphrase = (manual or {}).get("encryptPassphrase") or ""
+    if encrypt and len(encrypt_passphrase) < 8:
+        raise Refused("the encryption passphrase must be at least 8 characters")
+    if encrypt and not shutil.which("cryptsetup"):
+        raise Refused("disk encryption is not available on this live stick")
+    efi_disk = disk
+    if place == "manual":
+        root, efi, boot = manual.get("root"), manual.get("efi"), manual.get("boot")
+        disk, efi_disk = check_manual(root, efi, boot)
+        # the start-up files go on the EFI partition when it has room for them, else on the boot partition the person
+        # chose; with neither, nothing is changed (Windows makes its EFI partition 100 MB)
+        if not boot:
+            free, taken = efi_room(efi, root)
+            if taken:
+                raise Refused("another Linux keeps its start-up files on this EFI partition and Tacit's would replace them; choose a boot partition of 500 MB or more for Tacit's")
+            if free < EFI_ROOM:
+                raise Refused(f"the EFI partition has {free // 1000 ** 2} MB free and Tacit needs 250 MB there; choose a boot partition of 500 MB or more for Tacit's start-up files")
+    else:
+        check(disk)
+    sfs = image()
+    progress(0.01, "disk")
+    # two start-up partitions (the EFI one, kept, at /efi and Tacit's own at /boot), or one (the EFI partition at /boot)
+    split = place == "next" or (place == "manual" and bool(manual.get("boot")))
+    crypt_uuid = None
+    if place == "manual":
+        # from here the chosen partitions are changed; nothing else on any disk is
+        state["touched"] = True
+        # typed as what they now hold, so bootctl takes the boot partition and Windows leaves Tacit's alone
+        if boot:
+            sh("wipefs", "-af", boot)
+            set_type(boot, "bc13c2ff-59e6-4262-a352-b275fd6f7172", "ea", "Tacit boot")
+            sh("mkfs.fat", "-F32", "-n", "TACITBOOT", boot)
+        sh("wipefs", "-af", root)
+        set_type(root, "4f68bce3-e8cd-4db1-96e7-fbcaf984b709", "83", "Tacit")
+        root_target = root
+        if encrypt:
+            root_target, crypt_uuid = encrypt_root(root, encrypt_passphrase)
+        sh("mkfs.ext4", "-F", "-q", "-L", "Tacit", root_target)
+        os.makedirs(TARGET, exist_ok=True)
+        sh("mount", root_target, TARGET)
+        for where, dev in ((("boot", boot), ("efi", efi)) if boot else (("boot", efi),)):
+            os.makedirs(f"{TARGET}/{where}", exist_ok=True)
+            sh("mount", "-o", "fmask=0077,dmask=0077", dev, f"{TARGET}/{where}")
+            mounted = sh("findmnt", "-nro", "SOURCE", "--target", f"{TARGET}/{where}").strip()
+            if os.path.realpath(mounted) != os.path.realpath(dev):
+                raise Refused(f"{TARGET}/{where} is not mounted from {dev}")
+    elif place == "next":
+        # the disk's EFI partition keeps what is on it; Tacit's kernels go on its own boot partition (/boot)
+        efi, boot, root = make_room(disk, keep)
+        sh("partprobe", disk)
+        sh("udevadm", "settle")
+        sh("mkfs.fat", "-F32", "-n", "TACITBOOT", boot)
+        root_target = root
+        if encrypt:
+            root_target, crypt_uuid = encrypt_root(root, encrypt_passphrase)
+        sh("mkfs.ext4", "-F", "-q", "-L", "Tacit", root_target)
+        os.makedirs(TARGET, exist_ok=True)
+        sh("mount", root_target, TARGET)
+        for where, dev in (("boot", boot), ("efi", efi)):
+            os.makedirs(f"{TARGET}/{where}", exist_ok=True)
+            sh("mount", "-o", "fmask=0077,dmask=0077", dev, f"{TARGET}/{where}")
+            # a mount that quietly did not happen would leave bootctl and the images writing to the root filesystem,
+            # so each one is read back
+            mounted = sh("findmnt", "-nro", "SOURCE", "--target", f"{TARGET}/{where}").strip()
+            if os.path.realpath(mounted) != os.path.realpath(dev):
+                raise Refused(f"{TARGET}/{where} is not mounted from {dev}")
+    else:
+        # from here the disk is changed
+        state["touched"] = True
+        sh("sgdisk", "--zap-all", disk)
+        sh("wipefs", "-af", disk)
+        sh("sgdisk", "-n1:0:+1G", "-t1:ef00", "-c1:EFI", "-n2:0:0", "-t2:8304", "-c2:Tacit", disk)
+        sh("partprobe", disk)
+        sh("udevadm", "settle")
+        efi, root = partitions(disk)[:2]
+        sh("mkfs.fat", "-F32", "-n", "EFI", efi)
+        root_target = root
+        if encrypt:
+            root_target, crypt_uuid = encrypt_root(root, encrypt_passphrase)
+        sh("mkfs.ext4", "-F", "-q", "-L", "Tacit", root_target)
+        os.makedirs(TARGET, exist_ok=True)
+        sh("mount", root_target, TARGET)
+        os.makedirs(f"{TARGET}/boot", exist_ok=True)
+        sh("mount", "-o", "fmask=0077,dmask=0077", efi, f"{TARGET}/boot")
+        mounted = sh("findmnt", "-nro", "SOURCE", "--target", f"{TARGET}/boot").strip()
+        if os.path.realpath(mounted) != os.path.realpath(efi):
+            raise Refused(f"{TARGET}/boot is not mounted from {efi}")
+    progress(0.05, "copying")
+
+    # the live system's image, as it ran: unsquashfs says how far it is in percent
+    p = subprocess.Popen(["unsquashfs", "-f", "-d", TARGET, "-percentage", sfs], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    last = 0
+    warned = []     # stderr shares the pipe: a separate one, read after this loop, could fill and stall unsquashfs
+    for line in p.stdout:
+        if line.strip().isdigit():
+            pct = int(line.strip())
+            if pct >= last + 1:
+                last = pct
+                progress(0.05 + 0.70 * pct / 100, "copying")
+        elif line.strip():
+            warned = (warned + [line.strip()])[-5:]
+    if p.wait() != 0:
+        raise Refused(f"copying failed: {' '.join(warned)[-300:]}")
+
+    # the live system's own parts out; the package defaults they had replaced back
+    progress(0.76, "system")
+    listed = f"{TARGET}/usr/share/tacit/live-files"
+    for rel in (open(listed).read().split() if os.path.exists(listed) else []):
+        path = os.path.normpath(f"{TARGET}/{rel}")
+        if path.startswith(TARGET + "/") and (os.path.islink(path) or os.path.isfile(path)):
+            os.remove(path)
+    with open(f"{TARGET}/etc/mkinitcpio.d/linux.preset", "w") as f:
+        f.write('ALL_kver="/boot/vmlinuz-linux"\nPRESETS=("default")\ndefault_image="/boot/initramfs-linux.img"\n')
+    kernels = glob.glob(f"{TARGET}/usr/lib/modules/*/vmlinuz")
+    if not kernels:
+        raise Refused("no kernel in the image")
+    shutil.copy(kernels[0], f"{TARGET}/boot/vmlinuz-linux")
+    with open(f"{TARGET}/etc/fstab", "w") as f:
+        f.write(sh("genfstab", "-U", TARGET))
+    # Hibernate: a swap file the size of memory, when 20 GB stay free beside it (zram, ahead of it, is where the system
+    # swaps day to day); the boot entry's resume= names it. The offset is where its first extent starts, in pages.
+    offset = None
+    size = -(-int(open("/proc/meminfo").read().split()[1]) // 1024 ** 2) * 1024 ** 3
+    st = os.statvfs(TARGET)
+    if st.f_bavail * st.f_frsize - size >= 20 * 1000 ** 3:
+        sh("fallocate", "-l", str(size), f"{TARGET}/swapfile")
+        os.chmod(f"{TARGET}/swapfile", 0o600)
+        sh("mkswap", f"{TARGET}/swapfile")
+        with open(f"{TARGET}/etc/fstab", "a") as f:
+            f.write("/swapfile none swap defaults,pri=10 0 0\n")
+        first = re.search(r"^\s*0:\s*0\.\.\s*\d+:\s*(\d+)\.\.", sh("filefrag", "-v", f"{TARGET}/swapfile"), re.M)
+        offset = int(first.group(1)) * st.f_bsize // os.sysconf("SC_PAGE_SIZE")
+    with open(f"{TARGET}/etc/hostname", "w") as f:
+        f.write("tacit\n")
+    # a new machine id at the first start
+    with open(f"{TARGET}/etc/machine-id", "w") as f:
+        f.write("uninitialized\n")
+    # NVIDIA's driver where there is an NVIDIA display card it drives, and kept as the image has it on a laptop whose older
+    # NVIDIA card sits beside other graphics; out where there is none, or an older one is the only display card, which
+    # nouveau then drives (nvidia-utils blacklists it)
+    driver = nvidia_driver()
+    if driver == "remove" and subprocess.run(["arch-chroot", TARGET, "pacman", "-Q", "nvidia-open"], capture_output=True).returncode == 0:
+        chroot("pacman", "-Rns", "--noconfirm", "nvidia-open", "nvidia-utils")
+    elif driver == "keep" and os.path.exists(f"{TARGET}/usr/lib/systemd/system/nvidia-suspend.service"):
+        # its video memory kept across sleep by NVIDIA's own services, as tacit-session sets it on an update (off,
+        # Hyprland could die on waking: an RTX 4050 laptop, 2026-10-20)
+        with open(f"{TARGET}/etc/modprobe.d/tacit-nvidia-sleep.conf", "w") as f:
+            f.write("# Tacit (Setup): NVIDIA video memory kept across sleep, for nvidia-suspend/-hibernate/-resume\n"
+                    "options nvidia NVreg_PreserveVideoMemoryAllocations=1 NVreg_TemporaryFilePath=/var/tmp\n")
+        chroot("systemctl", "enable", "nvidia-suspend.service", "nvidia-hibernate.service", "nvidia-resume.service")
+    # the live system's partition editor (for "Choose partitions myself") stays on the stick
+    if subprocess.run(["arch-chroot", TARGET, "pacman", "-Q", "gparted"], capture_output=True).returncode == 0:
+        chroot("pacman", "-Rns", "--noconfirm", "gparted")
+    progress(0.80, "starting")
+    systemd_initrd = enable_encrypt_hook(TARGET) if crypt_uuid else True
+    chroot("mkinitcpio", "-P")
+    progress(0.88, "starting")
+    # outside arch-chroot: there bootctl turns the failure to write the firmware's variables into a warning and
+    # reports success, which is how a computer ends up starting Windows only
+    esp = "/efi" if split else "/boot"
+    # --boot-path names /boot only when it is a second, XBOOTLDR partition ("next to Windows"). In the whole-disk
+    # install the ESP *is* /boot, and given the ESP's own partition as --boot-path bootctl reads it as an XBOOTLDR
+    # one and refuses: "/dev/sda1: Partition has wrong PART_ENTRY_TYPE=c12a7328-f81f-11d2-ba4b-00a0c93ec93b for
+    # XBOOTLDR partition" (systemd 262, a Dell Latitude 3480, 2026-10-19): the install stopped at the bootloader,
+    # after the disk was erased. Without it, bootctl's boot partition is the ESP, where the loader goes in this
+    # layout (reported and verified by hand on the laptop).
+    args = ["bootctl", f"--root={TARGET}", f"--esp-path={esp}"]
+    if split:
+        args.append("--boot-path=/boot")
+    # the firmware's entry and boot order are made by make_default, as the last step after the account, so bootctl is kept
+    # from touching them here (--variables=no since systemd 258, --no-variables before; none if neither is listed)
+    helptext = subprocess.run(["bootctl", "--help"], capture_output=True, text=True).stdout
+    args += ["--variables=no"] if "--variables=" in helptext else ["--no-variables"] if "--no-variables" in helptext else []
+    args.append("install")
+    sh(*args)
+    suffix = {"x86_64": "x64", "aarch64": "aa64"}.get(os.uname().machine)
+    if not suffix:
+        raise Refused(f"this computer's UEFI ({os.uname().machine}) is not one Tacit knows")
+    for path in (f"{TARGET}{esp}/EFI/systemd/systemd-boot{suffix}.efi", f"{TARGET}{esp}/EFI/BOOT/BOOT{suffix.upper()}.EFI"):
+        if not os.path.isfile(path) or os.path.getsize(path) == 0:
+            raise Refused(f"bootctl did not install the UEFI loader at {path}")
+    boot_entries(sh("blkid", "-s", "PARTUUID", "-o", "value", root).strip(), offset, crypt_uuid=crypt_uuid, systemd_initrd=systemd_initrd)
+    # next to another Linux: systemd-boot finds Windows by itself, not GRUB, so each other system's loader on the EFI
+    # partition gets an entry (shown with Space, as Windows is)
+    if place != "instead":
+        for path in sorted(glob.glob(f"{TARGET}{esp}/EFI/*/grubx64.efi") + glob.glob(f"{TARGET}{esp}/EFI/*/shimx64.efi")):
+            vendor = os.path.basename(os.path.dirname(path))
+            if vendor.lower() in ("microsoft", "boot", "systemd", "linux") or os.path.exists(f"{TARGET}{esp}/loader/entries/{vendor}.conf"):
+                continue
+            os.makedirs(f"{TARGET}{esp}/loader/entries", exist_ok=True)
+            with open(f"{TARGET}{esp}/loader/entries/{vendor}.conf", "w") as f:
+                f.write(f"title {vendor[:1].upper() + vendor[1:]}\nefi /EFI/{vendor}/{os.path.basename(path)}\n")
+    elsewhere = place == "instead" and windows_elsewhere(disk)
+    if elsewhere:
+        state["other"] = "Windows"
+    if elsewhere or (place != "instead" and os.path.isfile(f"{TARGET}{esp}/EFI/Microsoft/Boot/bootmgfw.efi")):
+        windows_clock()
+    progress(0.92, "keys")
+    chroot("pacman-key", "--init")
+    chroot("pacman-key", "--populate", "archlinux", "tacit")
+    # Tacit's own packages and their updates, ahead of Arch's (signed with Tacit's key, which tacit-keyring brought):
+    # the update server hands out the store's files (tacit-packages on Cloud Run, the bucket mounted read-only)
+    conf = open(f"{TARGET}/etc/pacman.conf").read()
+    if "[tacit]" not in conf:
+        tacit = ("[tacit]\nSigLevel = Required DatabaseRequired\n"
+                 "Server = https://tacit-packages-56470275759.europe-north1.run.app/$arch\n\n")
+        with open(f"{TARGET}/etc/pacman.conf", "w") as f:
+            f.write(conf.replace("[core]\n", tacit + "[core]\n", 1) if "\n[core]\n" in conf else conf + "\n" + tacit)
+    mirrors()
+    # today's package lists, when online: without them Apps had nothing to offer until the first background update,
+    # 20 minutes after the first start (the VM install test, 2026-10-17); offline, that update brings them
+    # timeout runs inside the chroot, so pacman itself is stopped (arch-chroot's own timeout would leave it running there)
+    try:
+        subprocess.run(["arch-chroot", TARGET, "timeout", "-k", "10", "180", "pacman", "-Sy", "--noconfirm"], capture_output=True, timeout=200)
+    except subprocess.TimeoutExpired:
+        pass
+    # a pacman stopped part way leaves its lock, which would fail the new system's first update
+    if os.path.exists(f"{TARGET}/var/lib/pacman/db.lck"):
+        os.remove(f"{TARGET}/var/lib/pacman/db.lck")
+    # the Wi-Fi network joined in Setup, so the new system is online at once
+    live_nm = "/etc/NetworkManager/system-connections"
+    if os.path.isdir(live_nm):
+        os.makedirs(f"{TARGET}{live_nm}", exist_ok=True)
+        for c in glob.glob(f"{live_nm}/*.nmconnection"):
+            shutil.copy2(c, f"{TARGET}{live_nm}/")
+            os.chmod(f"{TARGET}{live_nm}/{os.path.basename(c)}", 0o600)
+    progress(0.95, "account")
+    return efi_disk, esp, efi, suffix
+
+
+def make_default(place, disk, esp, efi, suffix):
+    """Tacit as what the computer starts: loader.conf (read from the EFI partition only, with no wait), then the firmware's
+    entry first in its boot order. The last step, after the account: with them first, a failure at the keys, the packages or
+    the account left the computer starting a Tacit with no one in it, while the failed page said Windows starts as before."""
+    # another Linux's loader.conf on a shared EFI partition is kept beside it
+    loader = f"{TARGET}{esp}/loader/loader.conf"
+    if place != "instead" and os.path.isfile(loader) and not os.path.exists(loader + ".bak"):
+        shutil.copy2(loader, loader + ".bak")
+    with open(loader, "w") as f:
+        f.write("default tacit.conf\ntimeout 0\neditor no\n")
+    boot_entry(disk, efi, suffix)
+
+
+def nvidia_driver():
+    """What becomes of NVIDIA's driver (nvidia-open, nvidia-utils), from the display cards (PCI class 03xx): "keep" where
+    one is NVIDIA's Turing or newer, which it drives; "leave" where an older NVIDIA card sits beside another maker's
+    graphics (a hybrid laptop's: those draw the screen, and the NVIDIA card stays off as before); "remove" where there is
+    no NVIDIA card, or an older one is the only display card, which nouveau then drives (kept with a GTX 1060 alone, the
+    pair left it with no driver at all)."""
+    # Turing and newer are PCI devices 0x1e00 on (the TITAN RTX, 0x1e02, is the first nvidia-open takes; Volta's last is
+    # 0x1df6)
+    new = old = other = False
+    for d in glob.glob("/sys/bus/pci/devices/*"):
+        try:
+            if not open(f"{d}/class").read().strip().startswith("0x03"):
+                continue
+            if open(f"{d}/vendor").read().strip() != "0x10de":
+                other = True
+            elif int(open(f"{d}/device").read(), 16) >= 0x1e00:
+                new = True
+            else:
+                old = True
+        except (OSError, ValueError):
+            pass
+    return "keep" if new else "leave" if old and other else "remove"
+
+
+def username(name, taken=()):
+    base = re.sub(r"[^a-z0-9]", "", (name.split() or ["user"])[0].lower())
+    # names already in the new system, as an account or a group (mail, games, http, ...), would make useradd fail at the
+    # last step
+    if not base or not base[0].isalpha() or base in taken or base in ("root", "tacit", "sddm", "nobody", "bin", "daemon"):
+        base = "user" + base
+    out, n = base[:32], 1
+    while out in taken:
+        n += 1
+        out = base[:30] + str(n)
+    return out
+
+
+def account(answers):
+    name = (answers.get("name") or "").strip()
+    password = answers.get("password") or ""
+    if not name or not password:
+        raise Refused("no name or password")
+    taken = {l.split(":")[0] for f in ("passwd", "group") for l in open(f"{TARGET}/etc/{f}").read().splitlines()}
+    user = username(name, taken)
+    lang = answers.get("language") or "en_GB"
+    if not re.fullmatch(r"[a-z]{2,3}_[A-Z]{2}", lang):
+        lang = "en_GB"
+    # glibc lists most as "xx_YY.UTF-8 UTF-8" and some only as "xx_YY UTF-8" (fa_IR, ur_PK, hi_IN, am_ET, sw_KE, ti_ER, which
+    # Setup offers and which became English): the line as SUPPORTED has it, its first word the locale's name
+    supported = [l.strip() for l in open(f"{TARGET}/usr/share/i18n/SUPPORTED").read().splitlines()]
+    line = next((l for l in supported if l in (f"{lang}.UTF-8 UTF-8", f"{lang} UTF-8")), "en_GB.UTF-8 UTF-8")
+    locale = line.split()[0]
+    with open(f"{TARGET}/etc/locale.gen", "a") as f:
+        f.write(f"\n{line}\n")
+    chroot("locale-gen")
+    with open(f"{TARGET}/etc/locale.conf", "w") as f:
+        f.write(f"LANG={locale}\n")
+    # the time zone Setup found from the network (setupd.find_zone), kept right by network time; UTC when none was found
+    tz = answers.get("timezone") or ""
+    if re.fullmatch(r"[A-Za-z0-9_+/-]+", tz) and os.path.isfile(f"{TARGET}/usr/share/zoneinfo/{tz}"):
+        if os.path.lexists(f"{TARGET}/etc/localtime"):
+            os.remove(f"{TARGET}/etc/localtime")
+        os.symlink(f"/usr/share/zoneinfo/{tz}", f"{TARGET}/etc/localtime")
+    chroot("systemctl", "enable", "systemd-timesyncd.service")
+    # one layout, or two ("us,ru": Setup puts US before a layout that cannot type Latin letters) switched with Alt + Shift;
+    # Hyprland reads both from vconsole.conf (session/hypr/hyprland/general.lua)
+    layout = answers.get("layout") or "us"
+    if re.fullmatch(r"[a-z]{2,8}(,[a-z]{2,8})?", layout):
+        options = "grp:alt_shift_toggle" if "," in layout else ""
+        os.makedirs(f"{TARGET}/etc/X11/xorg.conf.d", exist_ok=True)
+        with open(f"{TARGET}/etc/X11/xorg.conf.d/00-keyboard.conf", "w") as f:
+            f.write(f'Section "InputClass"\n    Identifier "system-keyboard"\n    MatchIsKeyboard "on"\n    Option "XkbLayout" "{layout}"\n'
+                    + (f'    Option "XkbOptions" "{options}"\n' if options else "") + 'EndSection\n')
+        with open(f"{TARGET}/etc/vconsole.conf", "w") as f:
+            f.write(f"XKBLAYOUT={layout}\n" + (f"XKBOPTIONS={options}\n" if options else ""))
+    # the live system's root has no password: locked on the installed one
+    chroot("passwd", "-l", "root")
+    # fish, as the owner's (the terminal's prompt and colours are set up for it: tacit-session's fish config)
+    chroot("useradd", "-m", "-G", "wheel,video,audio,input,network", "-c", re.sub(r"[:\x00-\x1f\x7f]", "", name).strip() or user, "-s", "/usr/bin/fish", user)
+    chroot("chpasswd", inp=f"{user}:{password}\n")
+    # the picture chosen in Setup, where the shell, its locks and SDDM look for it (it was dropped until 2026-10-16)
+    picture = answers.get("picture") or ""
+    face = f"{TARGET}/usr/share/tacit/shell/assets/setup/planets/{picture}.jpg"
+    if re.fullmatch(r"[a-z]+", picture) and os.path.isfile(face):
+        uid = int(chroot("id", "-u", user).strip())
+        shutil.copyfile(face, f"{TARGET}/home/{user}/.face")
+        os.chown(f"{TARGET}/home/{user}/.face", uid, uid)
+        os.makedirs(f"{TARGET}/var/lib/AccountsService/icons", exist_ok=True)
+        shutil.copyfile(face, f"{TARGET}/var/lib/AccountsService/icons/{user}")
+    # the first boot as the owner's every boot: the splash, the compositor and the lock show the person's still, made from
+    # their wallpaper (switchwall.sh does it on every change); a new account's is Tacit's own, dusk.jpg. Not fatal: the
+    # first start makes it too
+    try:
+        subprocess.run(["arch-chroot", TARGET, "runuser", "-u", user, "--", "env", f"HOME=/home/{user}",
+                        "/usr/lib/tacit/tacit-boot-ground", "--wallpaper", "/usr/share/tacit/shell/assets/wallpapers/dusk.jpg"],
+                       capture_output=True, timeout=120)
+    except subprocess.TimeoutExpired:
+        pass    # it was failing the whole install at its last step
+    # Setup does not ask about reports until a reporter exists to read the answer (setup.qml, after the "you" page);
+    # its answer goes to /var/lib/tacit/reports again then
+    # Tacit's services for every person (the packages' user presets: dusk, focus, Files' D-Bus, the keyring, the
+    # folders): Arch applies none of them by itself
+    chroot("systemctl", "--global", "preset-all")
+    with open(f"{TARGET}/etc/sudoers.d/10-wheel", "w") as f:
+        f.write("%wheel ALL=(ALL:ALL) ALL\n")
+    os.chmod(f"{TARGET}/etc/sudoers.d/10-wheel", 0o440)
+    # the login is the shell's boot lock (bootlock.qml): SDDM starts the person's Tacit session at once, the lock asks
+    # for the password, and PAM's login service (the lock's) opens the keyring with it
+    os.makedirs(f"{TARGET}/etc/sddm.conf.d", exist_ok=True)
+    with open(f"{TARGET}/etc/sddm.conf.d/autologin.conf", "w") as f:
+        f.write(f"[Autologin]\nUser={user}\nSession=tacit\nRelogin=false\n")
+    if "pam_gnome_keyring" not in open(f"{TARGET}/etc/pam.d/login").read():
+        with open(f"{TARGET}/etc/pam.d/login", "a") as f:
+            f.write("-auth      optional     pam_gnome_keyring.so\n")
+    # a password changed in Settings (passwd) changes the keyring's too, so the next login still unlocks it
+    if "pam_gnome_keyring" not in open(f"{TARGET}/etc/pam.d/passwd").read():
+        with open(f"{TARGET}/etc/pam.d/passwd", "a") as f:
+            f.write("-password  optional     pam_gnome_keyring.so use_authtok\n")
+
+
+def close_luks():
+    if state.pop("luks_open", False):
+        subprocess.run(["cryptsetup", "close", "tacit_root"], capture_output=True)
+
+
+def finish():
+    sh("sync")
+    subprocess.run(["umount", "-R", TARGET], capture_output=True)
+    close_luks()
+
+
+def main():
+    first = json.loads(sys.stdin.readline() or "{}")
+    try:
+        boot = install(first.get("disk"), first.get("place", "instead"), first.get("keep"), first)
+        answers = None
+        while answers is None:
+            line = sys.stdin.readline()
+            if not line:
+                raise Refused("Setup went away before the account was made")
+            answers = json.loads(line).get("answers")
+        account(answers)
+        # from here the firmware may start Tacit: what was made next to the other system stays, whatever happens
+        state.pop("made", None)
+        make_default(first.get("place", "instead"), *boot)
+        finish()
+        say(dict({"state": "done", "done": 1.0}, **({"other": state["other"]} if state.get("other") else {})))
+    except Exception as e:
+        # an unexpected error is plumbing: Setup shows only "didn't finish", and the traceback is in the log (stderr).
+        # Every failure goes to the log with the step it stopped at: Setup shows a tool's failure ("bootctl failed: ...")
+        # as its last line only, and the log was its only record, empty (issue #36)
+        reason = str(e) if isinstance(e, Refused) else ""
+        print(f"failed at {state['step']}: {reason}" if reason else f"failed at {state['step']}:", file=sys.stderr, flush=True)
+        if not isinstance(e, Refused):
+            traceback.print_exc()
+        subprocess.run(["umount", "-R", TARGET], capture_output=True)
+        close_luks()
+        unmake()
+        say({"state": "failed", "reason": reason, "step": state["step"], "untouched": not state["touched"]})
+
+
+if __name__ == "__main__":
+    main()

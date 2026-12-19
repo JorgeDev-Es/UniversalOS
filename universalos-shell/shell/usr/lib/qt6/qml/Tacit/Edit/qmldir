@@ -1,0 +1,8 @@
+module Tacit.Edit
+linktarget tacitedit
+optional plugin tacitedit
+classname Tacit_EditPlugin
+typeinfo tacitedit.qmltypes
+prefer :/qt/qml/Tacit/Edit/
+depends QtQuick
+

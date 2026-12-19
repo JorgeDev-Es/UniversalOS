@@ -1,0 +1,8 @@
+module Tacit.Web
+linktarget tacitweb
+optional plugin tacitweb
+classname Tacit_WebPlugin
+typeinfo tacitweb.qmltypes
+prefer :/qt/qml/Tacit/Web/
+depends QtQuick
+

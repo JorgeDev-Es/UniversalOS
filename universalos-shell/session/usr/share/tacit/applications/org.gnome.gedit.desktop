@@ -1,0 +1,6 @@
+[Desktop Entry]
+# Tacit replaces this generic desktop utility with Graphis; hidden from search, menus and MIME handlers
+Type=Application
+Name=gedit
+Hidden=true
+NoDisplay=true

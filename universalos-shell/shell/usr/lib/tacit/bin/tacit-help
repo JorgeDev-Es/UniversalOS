@@ -1,0 +1,12 @@
+#!/bin/sh
+# tacit-help [topic]   Open Tacit's offline plain-words Help window (help.qml).
+# Uses TACIT_SHELL so packaged and local installs always launch the matching shell tree.
+TACIT_SHELL=${TACIT_SHELL:-$HOME/.config/quickshell/tacit}
+QML="$TACIT_SHELL/help.qml"
+TOPIC="${1:-}"
+
+if timeout 2 qs -p "$QML" ipc call help open "$TOPIC" >/dev/null 2>&1; then
+	exit 0
+fi
+
+TACIT_HELP_TOPIC="$TOPIC" exec qs -p "$QML"

@@ -1,0 +1,19 @@
+[Unit]
+Description=The app in front gets CPU and memory first (focus-priority)
+PartOf=tacit-session.target
+After=tacit-session.target
+OnFailure=tacit-daemon-failed@%n.service
+
+[Service]
+ExecStart=/usr/lib/tacit/bin/focus-priority
+Restart=on-failure
+RestartSec=3
+MemoryHigh=60M
+NoNewPrivileges=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+# Note: ProtectKernelTunables/ProtectControlGroups omitted in systemd --user because mount-ns forks a private userns that breaks /proc/<pid>/exe SO_PEERCRED auth.
+UMask=0077
+
+[Install]
+WantedBy=tacit-session.target

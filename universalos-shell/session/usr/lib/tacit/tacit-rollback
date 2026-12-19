@@ -1,0 +1,328 @@
+#!/usr/bin/env python3
+"""tacit-rollback: Boot-level rollback helper for Tacit OS (systemd-boot + btrfs snapshots).
+
+Reads pre-update snapshot metadata from `<state-dir>/restore-point.json` and the active
+systemd-boot entry `<boot-dir>/loader/entries/tacit.conf`, then generates or verifies
+`<boot-dir>/loader/entries/tacit-rollback.conf` pointing at the pre-update btrfs snapshot
+while preserving LUKS (`rd.luks.name=` / `cryptdevice=`) and root options.
+
+Subcommands:
+  status            Report current restore-point and rollback boot-entry state
+  plan              Render the rollback boot entry without modifying disk (implies --dry-run)
+  write-boot-entry  Atomically write tacit-rollback.conf (or preview with --dry-run)
+  verify            Verify tacit-rollback.conf matches restore-point.json and tacit.conf
+"""
+import argparse
+import contextlib
+import errno
+import json
+import os
+import re
+import sys
+
+ROLLBACK_TITLE = "Tacit (Previous version — rollback)"
+SAFE_SUBVOL_RE = re.compile(r"^[A-Za-z0-9@._/-]{1,256}$")
+SAFE_BOOT_LINE_RE = re.compile(r"^[^\r\n\x00]{1,1024}$")
+
+
+class RollbackError(Exception):
+    def __init__(self, code, message):
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+def reject_symlink_chain(path, stop_at):
+    """Refuses any symlink at `path` or any intermediate component below `stop_at`."""
+    stop_abs = os.path.abspath(stop_at)
+    cur = os.path.abspath(path)
+    if cur != stop_abs and not cur.startswith(stop_abs + os.sep):
+        raise RollbackError("unsafe_path", f"path escapes boundary: {path}")
+    while True:
+        if os.path.islink(cur):
+            raise RollbackError("symlink", f"refusing symlink path: {cur}")
+        if cur == stop_abs:
+            break
+        parent = os.path.dirname(cur)
+        if parent == cur:
+            break
+        cur = parent
+
+
+def validate_subvol(raw):
+    """Validates and normalizes a btrfs subvolume path for `rootflags=subvol=<subvol>`."""
+    if not isinstance(raw, str):
+        raise RollbackError("invalid_subvol", "snapshot subvolume is not a string")
+    if any(c in raw for c in ("\r", "\n", "\x00", ",", ";", "'", '"', " ", "\t")):
+        raise RollbackError("invalid_subvol", "snapshot subvolume contains forbidden characters")
+    if ".." in raw.split("/"):
+        raise RollbackError("invalid_subvol", "snapshot subvolume must not contain '..'")
+    cleaned = raw.lstrip("/")
+    if not cleaned or cleaned.startswith("-") or "//" in cleaned:
+        raise RollbackError("invalid_subvol", f"invalid snapshot subvolume: {raw!r}")
+    if not SAFE_SUBVOL_RE.match(cleaned):
+        raise RollbackError("invalid_subvol", f"snapshot subvolume failed allowlist: {raw!r}")
+    parts = cleaned.split("/")
+    if any(p in ("", ".", "..") for p in parts):
+        raise RollbackError("invalid_subvol", f"invalid path segment in subvolume: {raw!r}")
+    return cleaned
+
+
+def load_restore_point(state_dir):
+    rp_path = os.path.join(state_dir, "restore-point.json")
+    reject_symlink_chain(rp_path, state_dir)
+    if not os.path.isfile(rp_path):
+        raise RollbackError("no_restore_point", f"restore point not found: {rp_path}")
+    try:
+        with open(rp_path, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError) as e:
+        raise RollbackError("corrupt_restore_point", f"could not read restore point: {e}") from e
+    if not isinstance(data, dict):
+        raise RollbackError("corrupt_restore_point", "restore-point.json is not a JSON object")
+    return data
+
+
+def parse_boot_entry(path, boot_dir):
+    """Parses a systemd-boot entry preserving kernel, initrd list, and options tokens."""
+    reject_symlink_chain(path, boot_dir)
+    if not os.path.isfile(path):
+        raise RollbackError("missing_boot_entry", f"boot entry not found: {path}")
+    try:
+        with open(path, encoding="utf-8") as f:
+            raw = f.read()
+    except OSError as e:
+        raise RollbackError("read_failed", f"could not read {path}: {e}") from e
+    if "\x00" in raw:
+        raise RollbackError("corrupt_boot_entry", f"boot entry contains NUL byte: {path}")
+    title = ""
+    linux = ""
+    initrds = []
+    options = []
+    for line in raw.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        parts = stripped.split(None, 1)
+        if len(parts) < 2:
+            continue
+        key, val = parts[0], parts[1].strip()
+        if not SAFE_BOOT_LINE_RE.match(val):
+            raise RollbackError("corrupt_boot_entry", f"unsafe boot entry line for {key}")
+        if key == "title":
+            title = val
+        elif key == "linux":
+            linux = val
+        elif key == "initrd":
+            initrds.append(val)
+        elif key == "options":
+            options.extend(val.split())
+    if not linux:
+        raise RollbackError("corrupt_boot_entry", f"{path} is missing a 'linux' line")
+    if not options:
+        raise RollbackError("corrupt_boot_entry", f"{path} is missing an 'options' line")
+    return {"title": title, "linux": linux, "initrds": initrds, "options": options}
+
+
+def extract_existing_subvol(options):
+    for tok in options:
+        if tok.startswith("rootflags="):
+            for flag in tok[len("rootflags="):].split(","):
+                if flag.startswith("subvol="):
+                    return flag[len("subvol="):].lstrip("/")
+    return ""
+
+
+def resolve_snapshot_subvol(rp, base_options):
+    if not rp.get("snapshotOk") or rp.get("snapshotType") != "btrfs":
+        raise RollbackError(
+            "not_btrfs_snapshot",
+            f"restore point is not a btrfs snapshot (type={rp.get('snapshotType', 'unknown')})",
+        )
+    explicit = rp.get("snapshotSubvol")
+    if explicit:
+        return validate_subvol(explicit)
+    snap = rp.get("snapshot")
+    if not snap:
+        raise RollbackError("invalid_subvol", "restore point is missing snapshot path")
+    subvol = validate_subvol(snap)
+    base_subvol = extract_existing_subvol(base_options)
+    if base_subvol and not subvol.startswith(base_subvol + "/") and not subvol.startswith("@"):
+        subvol = validate_subvol(f"{base_subvol}/{subvol}")
+    return subvol
+
+
+def build_rollback_options(base_options, subvol):
+    """Builds rollback kernel options: preserves LUKS/root/resume options and sets rootflags=subvol=<subvol>."""
+    out_opts = []
+    seen_rootflags = False
+    for tok in base_options:
+        if "\r" in tok or "\n" in tok or "\x00" in tok:
+            raise RollbackError("corrupt_boot_entry", "kernel option contains control character")
+        if tok.startswith("rootflags="):
+            existing = [
+                f for f in tok[len("rootflags="):].split(",")
+                if f and not f.startswith("subvol=") and not f.startswith("subvolid=")
+            ]
+            merged = [f"subvol={subvol}"] + existing
+            out_opts.append("rootflags=" + ",".join(merged))
+            seen_rootflags = True
+        else:
+            out_opts.append(tok)
+    if not seen_rootflags:
+        out_opts.append(f"rootflags=subvol={subvol}")
+    return out_opts
+
+
+def render_rollback_entry(base_entry, subvol):
+    opts = build_rollback_options(base_entry["options"], subvol)
+    lines = [
+        f"title {ROLLBACK_TITLE}",
+        f"linux {base_entry['linux']}",
+    ]
+    for initrd in base_entry["initrds"]:
+        lines.append(f"initrd {initrd}")
+    lines.append("options " + " ".join(opts))
+    return "\n".join(lines) + "\n"
+
+
+def atomic_write_entry(entries_dir, target_path, content, boot_dir):
+    """Atomically writes `tacit-rollback.conf` without following symlinks."""
+    reject_symlink_chain(entries_dir, boot_dir)
+    if not os.path.isdir(entries_dir):
+        raise RollbackError("missing_boot_dir", f"boot entries directory missing: {entries_dir}")
+    reject_symlink_chain(target_path, boot_dir)
+    tmp_path = os.path.join(entries_dir, f".tacit-rollback.conf.{os.getpid()}.tmp")
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+    fd = None
+    try:
+        fd = os.open(tmp_path, flags, 0o644)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            fd = None
+            f.write(content)
+            f.flush()
+            os.fsync(f.fileno())
+        os.chmod(tmp_path, 0o644)
+        os.replace(tmp_path, target_path)
+    except OSError as e:
+        if fd is not None:
+            with contextlib.suppress(OSError):
+                os.close(fd)
+        with contextlib.suppress(OSError):
+            os.unlink(tmp_path)
+        if e.errno == errno.EROFS:
+            raise RollbackError("boot_readonly", f"boot partition is read-only: {entries_dir}") from e
+        raise RollbackError("write_failed", f"could not write {target_path}: {e}") from e
+
+
+def emit(obj, as_json):
+    if as_json:
+        print(json.dumps(obj))
+    else:
+        if "entry" in obj and obj.get("dryRun"):
+            print(obj["entry"], end="")
+        elif obj.get("message"):
+            print(obj["message"])
+        else:
+            print(json.dumps(obj))
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description="Tacit boot-level rollback entry manager")
+    p.add_argument("command", choices=("status", "plan", "write-boot-entry", "verify"))
+    p.add_argument("--boot-dir", default=os.environ.get("TACIT_BOOT_DIR", "/boot"))
+    p.add_argument("--state-dir", default=os.environ.get("TACIT_STATE_DIR", "/var/lib/tacit"))
+    p.add_argument("--dry-run", action="store_true")
+    p.add_argument("--json", action="store_true", dest="as_json")
+    args = p.parse_args(argv)
+
+    boot_dir = os.path.abspath(args.boot_dir)
+    state_dir = os.path.abspath(args.state_dir)
+    entries_dir = os.path.join(boot_dir, "loader", "entries")
+    tacit_conf = os.path.join(entries_dir, "tacit.conf")
+    rollback_conf = os.path.join(entries_dir, "tacit-rollback.conf")
+
+    try:
+        if args.command == "status":
+            rp = load_restore_point(state_dir)
+            has_snap = bool(rp.get("snapshotOk")) and rp.get("snapshotType") == "btrfs"
+            entry_exists = os.path.isfile(rollback_conf) and not os.path.islink(rollback_conf)
+            subvol = ""
+            if has_snap and os.path.isfile(tacit_conf) and not os.path.islink(tacit_conf):
+                base = parse_boot_entry(tacit_conf, boot_dir)
+                subvol = resolve_snapshot_subvol(rp, base["options"])
+            emit({
+                "ok": True,
+                "snapshotAvailable": has_snap,
+                "snapshotType": rp.get("snapshotType", "unknown"),
+                "version": rp.get("version", ""),
+                "subvol": subvol,
+                "bootEntryPresent": entry_exists,
+                "bootEntryPath": rollback_conf,
+                "message": (
+                    f"Rollback ready (version {rp.get('version') or 'previous'}, subvol={subvol})"
+                    if has_snap and entry_exists
+                    else f"Restore point recorded ({rp.get('snapshotType', 'metadata-only')}); rollback boot entry not written"
+                ),
+            }, args.as_json)
+            return 0
+
+        rp = load_restore_point(state_dir)
+        base = parse_boot_entry(tacit_conf, boot_dir)
+        subvol = resolve_snapshot_subvol(rp, base["options"])
+        rendered = render_rollback_entry(base, subvol)
+
+        if args.command == "plan" or (args.command == "write-boot-entry" and args.dry_run):
+            emit({
+                "ok": True,
+                "dryRun": True,
+                "subvol": subvol,
+                "bootEntryPath": rollback_conf,
+                "entry": rendered,
+            }, args.as_json)
+            return 0
+
+        if args.command == "write-boot-entry":
+            atomic_write_entry(entries_dir, rollback_conf, rendered, boot_dir)
+            emit({
+                "ok": True,
+                "dryRun": False,
+                "subvol": subvol,
+                "bootEntryPath": rollback_conf,
+                "message": f"Wrote rollback boot entry: {rollback_conf} (subvol={subvol})",
+            }, args.as_json)
+            return 0
+
+        if args.command == "verify":
+            existing = parse_boot_entry(rollback_conf, boot_dir)
+            if existing["title"] != ROLLBACK_TITLE:
+                raise RollbackError("verify_failed", f"unexpected rollback title: {existing['title']!r}")
+            if existing["linux"] != base["linux"] or existing["initrds"] != base["initrds"]:
+                raise RollbackError("verify_failed", "rollback kernel/initrd does not match tacit.conf")
+            got_subvol = extract_existing_subvol(existing["options"])
+            if got_subvol != subvol:
+                raise RollbackError("verify_failed", f"rollback subvol mismatch: got {got_subvol!r}, expected {subvol!r}")
+            for prefix in ("rd.luks.name=", "cryptdevice=", "root="):
+                want_toks = [t for t in base["options"] if t.startswith(prefix)]
+                got_toks = [t for t in existing["options"] if t.startswith(prefix)]
+                if want_toks != got_toks:
+                    raise RollbackError("verify_failed", f"rollback entry failed to preserve {prefix} option")
+            emit({
+                "ok": True,
+                "verified": True,
+                "subvol": subvol,
+                "bootEntryPath": rollback_conf,
+                "message": f"Verified rollback boot entry: {rollback_conf} (subvol={subvol})",
+            }, args.as_json)
+            return 0
+
+    except RollbackError as e:
+        if args.as_json:
+            print(json.dumps({"ok": False, "error": e.code, "message": e.message}))
+        else:
+            print(f"tacit-rollback: {e.message}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

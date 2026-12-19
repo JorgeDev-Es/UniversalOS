@@ -1,0 +1,5 @@
+enable focus-priority.service
+enable quiet-btagent.service
+enable quiet-filemanager1.service
+enable tacit-appmenu-registrar.service
+enable tacit-cef-host.service

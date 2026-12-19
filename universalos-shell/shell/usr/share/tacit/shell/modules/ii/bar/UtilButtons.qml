@@ -1,0 +1,274 @@
+import qs
+import qs.services
+import qs.modules.common
+import qs.modules.common.widgets
+import QtQuick
+import QtQuick.Layouts
+import Quickshell
+import Quickshell.Io
+import Quickshell.Services.Pipewire
+import Quickshell.Services.UPower
+
+Item {
+    id: root
+    property bool borderless: Config.options.bar.borderless
+    property bool vertical: Config.options.bar.vertical
+    property bool isMaterial: Config.options.bar.cornerStyle === 3
+
+    implicitWidth: isMaterial && !root.vertical ? flow.implicitWidth : root.vertical ? Appearance.sizes.verticalBarWidth - 14 : flow.implicitWidth + 4
+    implicitHeight: isMaterial && root.vertical ? flow.implicitHeight: isMaterial ? 32 : root.vertical ? flow.implicitHeight + 4 : Appearance.sizes.barHeight
+
+    Flow {
+        id: flow
+        anchors.centerIn: parent
+        flow: root.vertical ? Flow.TopToBottom : Flow.LeftToRight
+        spacing: isMaterial ? 2 : 4
+
+        Loader {
+            active: Config.options.bar.utilButtons.showScreenSnip
+            visible: active
+            sourceComponent: isMaterial ? screenSnipM3 : legacyScreenSnip
+        }
+
+        Component {
+            id: screenSnipM3
+            UtilButton {
+                iconText: "screenshot_region"
+                onClicked: Quickshell.execDetached(["qs", "-p", Quickshell.shellPath(""), "ipc", "call", "region", "screenshot"])
+            }
+        }
+
+        Component {
+            id: legacyScreenSnip
+            CircleUtilButton {
+                onClicked: Quickshell.execDetached(["qs", "-p", Quickshell.shellPath(""), "ipc", "call", "region", "screenshot"])
+                MaterialSymbol {
+                    horizontalAlignment: Qt.AlignHCenter
+                    fill: 1; text: "screenshot_region"
+                    iconSize: Appearance.font.pixelSize.large
+                    color: Appearance.colors.colOnLayer2
+                }
+            }
+        }
+
+        Loader {
+            active: Config.options.bar.utilButtons.showColorPicker
+            visible: active
+            sourceComponent: isMaterial ? colorPickerM3 : legacyColorPicker
+        }
+        Component {
+            id: colorPickerM3
+            UtilButton {
+                iconText: "colorize"
+                onClicked: IslandController.pickColor()
+            }
+        }
+        Component {
+            id: legacyColorPicker
+            CircleUtilButton {
+                onClicked: IslandController.pickColor()
+                MaterialSymbol {
+                    horizontalAlignment: Qt.AlignHCenter
+                    fill: 1; text: "colorize"
+                    iconSize: Appearance.font.pixelSize.large
+                    color: Appearance.colors.colOnLayer2
+                }
+            }
+        }
+
+        Loader {
+            active: Config.options.bar.utilButtons.showScreenRecord
+            visible: active
+            sourceComponent: isMaterial ? screenRecordM3 : legacyScreenRecord
+        }
+
+        Component {
+            id: legacyScreenRecord
+            Item {
+                id: recordingItem
+                implicitWidth: btn.implicitWidth + timerRevealer.implicitWidth
+                implicitHeight: btn.implicitHeight
+
+                property bool isRecording: Persistent.states.record.enable
+
+                CircleUtilButton {
+                    id: btn
+                    anchors.left: parent.left
+                    anchors.verticalCenter: parent.verticalCenter
+                    colBackground: recordingItem.isRecording ? Appearance.colors.colPrimaryContainer : "transparent"
+                    buttonRadius: recordingItem.isRecording ? Appearance.rounding.normal : implicitHeight / 2
+                    onClicked: IslandController.openRecord()
+
+                    // M3 sweep pilot: colour -> CAnim (caelestia: 46/46), radius -> DefaultEffects (15/18)
+                    Behavior on colBackground { CAnim {} }
+                    Behavior on buttonRadius { Anim { type: Anim.DefaultEffects } }
+
+                    MaterialSymbol {
+                        horizontalAlignment: Qt.AlignHCenter
+                        fill: 1
+                        text: recordingItem.isRecording ? "stop_circle" : "screen_record"
+                        iconSize: Appearance.font.pixelSize.large
+                        color: recordingItem.isRecording ? Appearance.colors.colPrimary : Appearance.colors.colOnLayer2
+                        Behavior on color { CAnim {} }
+                    }
+                }
+
+                Revealer {
+                    id: timerRevealer
+                    anchors.left: btn.right
+                    anchors.leftMargin: 8
+                    anchors.verticalCenter: btn.verticalCenter
+                    reveal: recordingItem.isRecording && !root.vertical
+
+                    StyledText {
+                        text: IslandController.recordElapsed
+                        font.pixelSize: Appearance.font.pixelSize.small
+                        font.features: { "tnum": 1 }
+                        font.letterSpacing: -0.3
+                        color: Appearance.colors.colOnLayer2
+                        rightPadding: 8
+                    }
+                }
+            }
+        }
+
+        Component {
+            id: screenRecordM3
+            UtilButton {
+                iconText: Persistent.states.record.enable ? "stop_circle" : "screen_record"
+                forceHovered: Persistent.states.record.enable
+                onClicked: IslandController.openRecord()
+            }
+        }
+
+        Loader {
+            active: Config.options.bar.utilButtons.showKeyboardToggle
+            visible: active
+            sourceComponent: isMaterial ? keyboardM3 : legacyKeyboard
+        }
+        Component {
+            id: keyboardM3
+            UtilButton {
+                iconText: "keyboard"
+                onClicked: GlobalStates.oskOpen = !GlobalStates.oskOpen
+            }
+        }
+        Component {
+            id: legacyKeyboard
+            CircleUtilButton {
+                onClicked: GlobalStates.oskOpen = !GlobalStates.oskOpen
+                MaterialSymbol {
+                    horizontalAlignment: Qt.AlignHCenter
+                    fill: 0; text: "keyboard"
+                    iconSize: Appearance.font.pixelSize.large
+                    color: Appearance.colors.colOnLayer2
+                }
+            }
+        }
+
+        Loader {
+            active: Config.options.bar.utilButtons.showWallpaperToggle
+            visible: active
+            sourceComponent: isMaterial ? wallpaperM3 : legacyWallpaper
+        }
+        Component {
+            id: wallpaperM3
+            UtilButton {
+                iconText: "imagesmode"
+                onClicked: GlobalStates.wallpaperSelectorOpen = !GlobalStates.wallpaperSelectorOpen
+            }
+        }
+        Component {
+            id: legacyWallpaper
+            CircleUtilButton {
+                onClicked: GlobalStates.wallpaperSelectorOpen = !GlobalStates.wallpaperSelectorOpen
+                MaterialSymbol {
+                    horizontalAlignment: Qt.AlignHCenter
+                    fill: 0; text: "imagesmode"
+                    iconSize: Appearance.font.pixelSize.large
+                    color: Appearance.colors.colOnLayer2
+                }
+            }
+        }
+
+        Loader {
+            active: Config.options.bar.utilButtons.showMicToggle
+            visible: active
+            sourceComponent: isMaterial ? micM3 : legacyMic
+        }
+        Component {
+            id: micM3
+            UtilButton {
+                iconText: Pipewire.defaultAudioSource?.audio?.muted ? "mic_off" : "mic"
+                onClicked: Quickshell.execDetached(["wpctl", "set-mute", "@DEFAULT_SOURCE@", "toggle"])
+            }
+        }
+        Component {
+            id: legacyMic
+            CircleUtilButton {
+                onClicked: Quickshell.execDetached(["wpctl", "set-mute", "@DEFAULT_SOURCE@", "toggle"])
+                MaterialSymbol {
+                    horizontalAlignment: Qt.AlignHCenter
+                    fill: 0
+                    text: Pipewire.defaultAudioSource?.audio?.muted ? "mic_off" : "mic"
+                    iconSize: Appearance.font.pixelSize.large
+                    color: Appearance.colors.colOnLayer2
+                }
+            }
+        }
+
+        Loader {
+            active: Config.options.bar.utilButtons.showPerformanceProfileToggle
+            visible: active
+            sourceComponent: isMaterial ? perfM3 : legacyPerf
+        }
+        Component {
+            id: perfM3
+            UtilButton {
+                iconText: switch(PowerProfiles.profile) {
+                    case PowerProfile.PowerSaver: return "energy_savings_leaf"
+                    case PowerProfile.Balanced: return "airwave"
+                    case PowerProfile.Performance: return "local_fire_department"
+                }
+                onClicked: (e) => {
+                    if (PowerProfiles.hasPerformanceProfile) {
+                        switch(PowerProfiles.profile) {
+                            case PowerProfile.PowerSaver: PowerProfiles.profile = PowerProfile.Balanced; break;
+                            case PowerProfile.Balanced: PowerProfiles.profile = PowerProfile.Performance; break;
+                            case PowerProfile.Performance: PowerProfiles.profile = PowerProfile.PowerSaver; break;
+                        }
+                    } else {
+                        PowerProfiles.profile = PowerProfiles.profile == PowerProfile.Balanced ? PowerProfile.PowerSaver : PowerProfile.Balanced
+                    }
+                }
+            }
+        }
+        Component {
+            id: legacyPerf
+            CircleUtilButton {
+                onClicked: (e) => {
+                    if (PowerProfiles.hasPerformanceProfile) {
+                        switch(PowerProfiles.profile) {
+                            case PowerProfile.PowerSaver: PowerProfiles.profile = PowerProfile.Balanced; break;
+                            case PowerProfile.Balanced: PowerProfiles.profile = PowerProfile.Performance; break;
+                            case PowerProfile.Performance: PowerProfiles.profile = PowerProfile.PowerSaver; break;
+                        }
+                    } else {
+                        PowerProfiles.profile = PowerProfiles.profile == PowerProfile.Balanced ? PowerProfile.PowerSaver : PowerProfile.Balanced
+                    }
+                }
+                MaterialSymbol {
+                    horizontalAlignment: Qt.AlignHCenter
+                    fill: 0
+                    text: switch(PowerProfiles.profile) {
+                        case PowerProfile.PowerSaver: return "energy_savings_leaf"
+                        case PowerProfile.Balanced: return "airwave"
+                        case PowerProfile.Performance: return "local_fire_department"
+                    }
+                    iconSize: Appearance.font.pixelSize.large
+                    color: Appearance.colors.colOnLayer2
+                }
+            }
+        }
+    }
+}

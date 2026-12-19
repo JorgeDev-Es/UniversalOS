@@ -1,0 +1,131 @@
+#!/bin/sh
+# viewer-open [file]   show a picture, PDF, video or audio file in the viewer; with no file, just the viewer.
+#
+# One viewer, one window: warm opens hit IPC directly in one call; cold starts lock against races,
+# pass VIEWER_OPEN at launch (zero redundant IPC), wait on ipc.sock with zero polling contention,
+# and notify on startup failure.
+TACIT_SHELL=${TACIT_SHELL:-$HOME/.config/quickshell/tacit}
+export QML_IMPORT_PATH="$HOME/.local/lib/qml${QML_IMPORT_PATH:+:$QML_IMPORT_PATH}"
+qml="$TACIT_SHELL/viewer.qml"
+rt="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+log="$HOME/.cache/viewer.log"
+ipc_bin="${TACIT_BIN:-$HOME/.local/bin}/tacit-ipc"
+use_fast_ipc=0
+[ -x "$ipc_bin" ] && [ -d "$rt/quickshell/by-path" ] && use_fast_ipc=1
+
+f=""
+# the launcher runs it with no file (Exec=viewer-open %f): opens the viewer on "Nothing to show"
+if [ -n "${1:-}" ]; then
+    arg=$1
+    case "$arg" in
+    file://localhost/*) arg="/${arg#file://localhost/}" ;;
+    file:///*) arg="/${arg#file:///}" ;;
+    file://*) arg="${arg#file://}" ;;
+    esac
+    case "$arg" in
+    *%[0-9A-Fa-f][0-9A-Fa-f]*)
+        arg=$(printf '%s' "$arg" | awk '{
+            out = ""; rest = $0
+            while (match(rest, /%[0-9A-Fa-f][0-9A-Fa-f]/)) {
+                out = out substr(rest, 1, RSTART - 1) sprintf("%c", strtonum("0x" substr(rest, RSTART + 1, 2)))
+                rest = substr(rest, RSTART + 3)
+            }
+            printf "%s%s", out, rest
+        }')
+        ;;
+    esac
+    f=$(realpath -- "$arg" 2>/dev/null) || exit 1
+fi
+
+find_pid() {
+    for d in "$rt/quickshell/by-pid"/*; do
+        p=${d##*/}
+        [ -r "/proc/$p/cmdline" ] || continue
+        cmd=$(tr '\0' ' ' < "/proc/$p/cmdline" 2>/dev/null) || continue
+        case "$cmd" in
+        *" ipc "*) continue ;;
+        *"$qml"*|*"/viewer.qml"*) printf '%s' "$p"; return 0 ;;
+        esac
+    done
+    return 1
+}
+
+warm_call() {
+    if [ "$use_fast_ipc" = 1 ]; then
+        if [ -n "$f" ]; then
+            "$ipc_bin" -t 3000 -p "$qml" ipc call viewer open "$f" >/dev/null 2>&1
+        else
+            "$ipc_bin" -t 3000 -p "$qml" ipc call viewer present >/dev/null 2>&1
+        fi
+        return $?
+    fi
+    if [ -n "$f" ]; then
+        timeout 3 qs -p "$qml" ipc call viewer open "$f" >/dev/null 2>&1
+    else
+        timeout 3 qs -p "$qml" ipc call viewer present >/dev/null 2>&1
+    fi
+}
+
+focus_pid() {
+    [ -n "$1" ] || return 0
+    hyprctl tacitgrip reopen-pid "$1" >/dev/null 2>&1 || true
+    hyprctl dispatch "hl.dsp.focus({ window = \"pid:$1\" })" >/dev/null 2>&1
+}
+
+# Warm fast-path: single IPC call (viewer.qml open/present already raises & activates)
+pid=$(find_pid)
+if [ -n "$pid" ] && warm_call; then
+    focus_pid "$pid"
+    exit 0
+fi
+
+# Cold start under single-launch lock
+lockfile="$rt/viewer-app.lock"
+touch "$lockfile" 2>/dev/null && [ -w "$lockfile" ] || { echo "viewer-open: cannot use $lockfile" >&2; exit 1; }
+exec 9>"$lockfile"
+flock 9
+
+pid=$(find_pid)
+if [ -n "$pid" ] && warm_call; then
+    flock -u 9
+    focus_pid "$pid"
+    exit 0
+fi
+
+mkdir -p "$HOME/.cache" 2>/dev/null
+[ -f "$log" ] && [ "$(wc -c < "$log")" -gt 2000000 ] &&
+    { tail -c 500000 "$log" > "$log.trim" && mv "$log.trim" "$log"; }
+
+VIEWER_OPEN="$f" setsid qs -n -p "$qml" >> "$log" 2>&1 &
+started=$!
+
+# Wait for ipc.sock & IPC readiness handshake
+ready=0
+if [ "$use_fast_ipc" = 1 ]; then
+    "$ipc_bin" --pid "$started" -t 3000 --wait-ms 20000 ipc call viewer state >/dev/null 2>&1 && ready=1
+else
+    end=$(( $(date +%s) + 20 ))
+    sock="$rt/quickshell/by-pid/$started/ipc.sock"
+    while [ "$(date +%s)" -lt "$end" ] && kill -0 "$started" 2>/dev/null && [ ! -S "$sock" ]; do
+        sleep 0.02
+    done
+    while [ "$(date +%s)" -lt "$end" ] && kill -0 "$started" 2>/dev/null; do
+        if out=$(timeout 12 qs -p "$qml" ipc call viewer state 2>&1); then
+            case "$out" in
+            *"Not ready"*|*"Target not found"*) sleep 0.025 ;;
+            *) ready=1; break ;;
+            esac
+        else
+            sleep 0.025
+        fi
+    done
+fi
+
+flock -u 9
+if [ "$ready" != 1 ]; then
+    hyprctl notify -1 8000 "rgb(ff5555)" "Viewer did not start - see $log" >/dev/null 2>&1
+    notify-send -u critical "Viewer did not start" "See $log" >/dev/null 2>&1
+    exit 1
+fi
+focus_pid "$started"
+exit 0

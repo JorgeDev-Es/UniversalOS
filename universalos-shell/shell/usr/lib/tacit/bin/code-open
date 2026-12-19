@@ -1,0 +1,38 @@
+#!/bin/sh
+# code-open [DIR]   open DIR's git project in the editor, or the project picker when
+#                   DIR is not inside a repository (the launcher starts it that way)
+#
+# One editor, one window. This used to exec qs unconditionally, so the launcher started a second
+# instance beside a running one, and `qs ipc` talks to the OLDEST instance - every later code-file
+# open went to the other window. The probe, the single-launch lock, the poll and the failure notice
+# are tacit-app's, shared with code-file and claude-hand, so the two entry points cannot race.
+T_BIN=${TACIT_BIN:-$HOME/.local/bin}                          # Tacit's launchers (the package sets TACIT_BIN)
+# a folder that cannot be found opens nothing (a missing parent folder used to open the home folder as the project)
+d=$(realpath "${1:-$PWD}" 2>/dev/null) || { echo "code-open: cannot find $1" >&2; exit 1; }
+top=$(git -C "$d" rev-parse --show-toplevel 2>/dev/null)
+# The launcher gives no folder and runs in the home folder, which can be a repository of dotfiles: that one is the
+# project only when asked for by name.
+[ -z "${1:-}" ] && [ "$top" = "$(realpath "$HOME")" ] && top=""
+# a folder asked for that is not in a git repository opens as itself (it opened nothing in a running Graphis);
+# with no folder the picker shows, as before
+[ -z "$top" ] && [ -n "${1:-}" ] && [ -d "$d" ] && top=$d
+T="$T_BIN/tacit-app"
+state=$(CODE_PROJECT="$top" "$T" ensure graphis) || exit 1
+# Already running: a fresh instance takes CODE_PROJECT at startup, one that was up is showing
+# whatever it was showing before and has to be pointed at this project.
+if [ "$state" = up ] && [ -n "$top" ]; then
+	cur=$("$T" call graphis root 2>/dev/null)
+	if [ "$cur" != "$top" ]; then
+		# Graphis keeps its project while it has unsaved changes: say so, rather than raise it showing the old one
+		case $("$T" call graphis open "$top") in
+		*'"opened":false'*)
+			"$T" call graphis present
+			"$T" focus graphis
+			notify-send -a Graphis "Save your changes first" "Graphis has unsaved changes in $(basename "$cur"). Save them, then open $(basename "$top") again."
+			exit 0 ;;
+		esac
+	fi
+fi
+"$T" call graphis present >/dev/null 2>&1   # a closed window only hides
+"$T" focus graphis
+exit 0

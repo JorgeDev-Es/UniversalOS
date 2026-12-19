@@ -1,0 +1,24 @@
+[Unit]
+Description=Shared out-of-process CEF web broker for Tacit shell
+After=tacit-session.target praxisd.service
+PartOf=tacit-session.target
+OnFailure=tacit-daemon-failed@%n.service
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+ExecStart=/bin/sh -c 'if [ -x /usr/lib/tacit/libexec/tacit-cef-host ]; then exec /usr/lib/tacit/libexec/tacit-cef-host --profile-dir "$HOME/.local/share/tacit/cef-broker"; else exec "$HOME/.local/libexec/tacit/tacit-cef-host" --profile-dir "$HOME/.local/share/tacit/cef-broker"; fi'
+MemoryHigh=768M
+MemoryMax=1200M
+Restart=on-failure
+RestartSec=3
+KillMode=control-group
+NoNewPrivileges=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+# Note: ProtectKernelTunables/ProtectControlGroups omitted in systemd --user because mount-ns forks a private userns that breaks /proc/<pid>/exe SO_PEERCRED auth.
+UMask=0077
+
+[Install]
+WantedBy=tacit-session.target

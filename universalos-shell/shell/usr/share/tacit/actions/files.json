@@ -1,0 +1,663 @@
+{
+  "format": 1,
+  "app": "tacit.files",
+  "name": "Files",
+  "exe": [
+    "quickshell"
+  ],
+  "actions": [
+    {
+      "id": "tacit.files.open",
+      "version": 1,
+      "name": "Open Files",
+      "does": "Open Files where your attention is: a new download, your terminal's folder, or the last folder.",
+      "words": {
+        "en": [
+          "files",
+          "file manager",
+          "folders",
+          "explorer",
+          "finder",
+          "pinax",
+          "browse files"
+        ]
+      },
+      "risk": "reads",
+      "undo": {
+        "kind": "nothing"
+      },
+      "scope": {
+        "reads": [
+          "app"
+        ],
+        "app": "tacit.files"
+      },
+      "keys": "Super+E",
+      "icon": "folder",
+      "run": {
+        "provider": "shell",
+        "call": "files.open"
+      }
+    },
+    {
+      "id": "tacit.files.new-window",
+      "version": 1,
+      "name": "New Files window",
+      "does": "Open another Files window.",
+      "words": {
+        "en": [
+          "new window",
+          "another window",
+          "files window"
+        ]
+      },
+      "risk": "reads",
+      "undo": {
+        "kind": "nothing"
+      },
+      "scope": {
+        "reads": [
+          "app"
+        ],
+        "app": "tacit.files"
+      },
+      "icon": "create_new_folder",
+      "run": {
+        "provider": "shell",
+        "call": "files.another"
+      }
+    },
+    {
+      "id": "tacit.files.open-folder",
+      "version": 1,
+      "name": "Open a folder",
+      "does": "Show one folder in Files.",
+      "words": {
+        "en": [
+          "open folder",
+          "go to folder",
+          "browse"
+        ]
+      },
+      "params": [
+        {
+          "name": "folder",
+          "type": "path",
+          "kind": "dir",
+          "exists": true,
+          "required": true,
+          "help": "The folder."
+        }
+      ],
+      "risk": "reads",
+      "undo": {
+        "kind": "nothing"
+      },
+      "scope": {
+        "reads": [
+          "param:folder"
+        ]
+      },
+      "icon": "folder_open",
+      "run": {
+        "provider": "shell",
+        "call": "files.at",
+        "args": [
+          "{folder}"
+        ]
+      }
+    },
+    {
+      "id": "tacit.files.reveal",
+      "version": 1,
+      "name": "Show in Files",
+      "does": "Open the folder a file is in, with the file selected.",
+      "words": {
+        "en": [
+          "reveal",
+          "show in folder",
+          "where is",
+          "locate"
+        ]
+      },
+      "params": [
+        {
+          "name": "path",
+          "type": "path",
+          "kind": "any",
+          "exists": true,
+          "required": true,
+          "help": "The file or folder."
+        }
+      ],
+      "risk": "reads",
+      "undo": {
+        "kind": "nothing"
+      },
+      "scope": {
+        "reads": [
+          "param:path"
+        ]
+      },
+      "icon": "folder_eye",
+      "run": {
+        "provider": "shell",
+        "call": "files.reveal",
+        "args": [
+          "{path}"
+        ]
+      }
+    },
+    {
+      "id": "tacit.files.new-folder",
+      "version": 1,
+      "name": "New folder",
+      "does": "Make a folder in the folder Files shows, and name it.",
+      "words": {
+        "en": [
+          "new folder",
+          "make folder",
+          "create folder",
+          "mkdir",
+          "directory"
+        ]
+      },
+      "risk": "changes",
+      "undo": {
+        "kind": "job",
+        "from": "result.job"
+      },
+      "scope": {
+        "changes": [
+          "app"
+        ],
+        "app": "tacit.files"
+      },
+      "keys": "Ctrl+Shift+N",
+      "icon": "create_new_folder",
+      "run": {
+        "provider": "shell",
+        "call": "files.act",
+        "args": [
+          "newFolder"
+        ]
+      }
+    },
+    {
+      "id": "tacit.files.show-hidden",
+      "version": 1,
+      "name": "Show hidden files",
+      "does": "Show or hide the files whose names start with a dot.",
+      "words": {
+        "en": [
+          "hidden files",
+          "dotfiles",
+          "show hidden",
+          "hide hidden"
+        ]
+      },
+      "risk": "changes",
+      "undo": {
+        "kind": "inverse",
+        "action": "tacit.files.show-hidden"
+      },
+      "scope": {
+        "changes": [
+          "app"
+        ],
+        "app": "tacit.files"
+      },
+      "keys": "Ctrl+H",
+      "icon": "visibility",
+      "run": {
+        "provider": "shell",
+        "call": "files.act",
+        "args": [
+          "hidden"
+        ]
+      }
+    },
+    {
+      "id": "tacit.files.large-old",
+      "version": 1,
+      "name": "Find large old files",
+      "does": "List the biggest files you have not opened in a long time.",
+      "words": {
+        "en": [
+          "large files",
+          "big files",
+          "old files",
+          "free space",
+          "disk space",
+          "clean up"
+        ]
+      },
+      "risk": "reads",
+      "undo": {
+        "kind": "nothing"
+      },
+      "scope": {
+        "reads": [
+          "app"
+        ],
+        "app": "tacit.files"
+      },
+      "icon": "hard_drive",
+      "run": {
+        "provider": "shell",
+        "call": "files.act",
+        "args": [
+          "largeold"
+        ]
+      }
+    },
+    {
+      "id": "tacit.files.recent",
+      "version": 1,
+      "name": "Recent files",
+      "does": "List the files you opened or saved lately.",
+      "words": {
+        "en": [
+          "recent",
+          "recent files",
+          "lately",
+          "last opened",
+          "history"
+        ]
+      },
+      "risk": "reads",
+      "undo": {
+        "kind": "nothing"
+      },
+      "scope": {
+        "reads": [
+          "app"
+        ],
+        "app": "tacit.files"
+      },
+      "icon": "history",
+      "run": {
+        "provider": "shell",
+        "call": "files.act",
+        "args": [
+          "recent"
+        ]
+      }
+    },
+    {
+      "id": "tacit.files.shelf",
+      "version": 1,
+      "name": "Parked files",
+      "does": "Show the files parked on the shelf, as a list.",
+      "words": {
+        "en": [
+          "shelf",
+          "parked",
+          "drop shelf",
+          "stash"
+        ]
+      },
+      "risk": "reads",
+      "undo": {
+        "kind": "nothing"
+      },
+      "scope": {
+        "reads": [
+          "app"
+        ],
+        "app": "tacit.files"
+      },
+      "icon": "shelves",
+      "run": {
+        "provider": "shell",
+        "call": "files.shelf"
+      }
+    },
+    {
+      "id": "tacit.files.undo",
+      "version": 1,
+      "name": "Undo in Files",
+      "does": "Take back the last move, copy, rename or trash in Files.",
+      "words": {
+        "en": [
+          "undo",
+          "take back",
+          "put back",
+          "revert",
+          "undo move",
+          "undo delete"
+        ]
+      },
+      "risk": "changes",
+      "undo": {
+        "kind": "job",
+        "from": "result.job"
+      },
+      "scope": {
+        "changes": [
+          "app"
+        ],
+        "app": "tacit.files"
+      },
+      "keys": "Ctrl+Z",
+      "icon": "undo",
+      "long": true,
+      "run": {
+        "provider": "shell",
+        "call": "files.act",
+        "args": [
+          "undo"
+        ]
+      },
+      "available": {
+        "app": "tacit.files"
+      }
+    },
+    {
+      "id": "tacit.files.rename",
+      "version": 1,
+      "name": "Rename a file",
+      "does": "Give a file or folder a new name.",
+      "words": {
+        "en": [
+          "rename",
+          "new name"
+        ]
+      },
+      "params": [
+        {
+          "name": "path",
+          "type": "path",
+          "kind": "any",
+          "exists": true,
+          "default": "$selection"
+        },
+        {
+          "name": "name",
+          "type": "text",
+          "max": 255,
+          "required": true
+        }
+      ],
+      "risk": "changes",
+      "undo": {
+        "kind": "job",
+        "from": "result.job"
+      },
+      "scope": {
+        "changes": [
+          "param:path"
+        ],
+        "app": "tacit.files"
+      },
+      "long": true,
+      "run": {
+        "provider": "shell",
+        "call": "jobs.start",
+        "args": [
+          "rename",
+          "{path}\n{name}"
+        ]
+      }
+    },
+    {
+      "id": "tacit.files.move",
+      "version": 1,
+      "name": "Move",
+      "does": "Move files or folders to another folder.",
+      "words": {
+        "en": [
+          "move",
+          "put in",
+          "organize",
+          "send to folder"
+        ]
+      },
+      "params": [
+        {
+          "name": "paths",
+          "type": "paths",
+          "default": "$selection",
+          "required": true
+        },
+        {
+          "name": "dest",
+          "type": "path",
+          "kind": "dir",
+          "exists": true,
+          "required": true
+        },
+        {
+          "name": "conflict",
+          "type": "choice",
+          "options": [
+            {
+              "value": "keep",
+              "name": "Keep both"
+            },
+            {
+              "value": "replace",
+              "name": "Replace"
+            },
+            {
+              "value": "skip",
+              "name": "Skip"
+            }
+          ],
+          "default": "keep"
+        }
+      ],
+      "risk": "changes",
+      "undo": {
+        "kind": "job",
+        "from": "result.job"
+      },
+      "scope": {
+        "reads": [
+          "param:paths"
+        ],
+        "changes": [
+          "param:paths",
+          "param:dest"
+        ]
+      },
+      "long": true,
+      "run": {
+        "provider": "shell",
+        "call": "jobs.start",
+        "args": [
+          "move",
+          "{conflict}\n{dest}\n{paths*}"
+        ]
+      }
+    },
+    {
+      "id": "tacit.files.copy",
+      "version": 1,
+      "name": "Copy",
+      "does": "Copy files or folders into another folder.",
+      "words": {
+        "en": [
+          "copy",
+          "duplicate",
+          "copy to"
+        ]
+      },
+      "params": [
+        {
+          "name": "paths",
+          "type": "paths",
+          "default": "$selection",
+          "required": true
+        },
+        {
+          "name": "dest",
+          "type": "path",
+          "kind": "dir",
+          "exists": true,
+          "required": true
+        },
+        {
+          "name": "conflict",
+          "type": "choice",
+          "options": [
+            {
+              "value": "keep",
+              "name": "Keep both"
+            },
+            {
+              "value": "replace",
+              "name": "Replace"
+            },
+            {
+              "value": "skip",
+              "name": "Skip"
+            }
+          ],
+          "default": "keep"
+        }
+      ],
+      "risk": "changes",
+      "undo": {
+        "kind": "job",
+        "from": "result.job"
+      },
+      "scope": {
+        "reads": [
+          "param:paths"
+        ],
+        "changes": [
+          "param:dest"
+        ]
+      },
+      "long": true,
+      "run": {
+        "provider": "shell",
+        "call": "jobs.start",
+        "args": [
+          "copy",
+          "{conflict}\n{dest}\n{paths*}"
+        ]
+      }
+    },
+    {
+      "id": "tacit.files.trash",
+      "version": 1,
+      "name": "Move files to the trash",
+      "does": "Put files in the trash. They can be put back.",
+      "words": {
+        "en": [
+          "delete",
+          "trash",
+          "remove",
+          "bin"
+        ]
+      },
+      "params": [
+        {
+          "name": "paths",
+          "type": "paths",
+          "default": "$selection",
+          "required": true
+        }
+      ],
+      "risk": "removes",
+      "undo": {
+        "kind": "job",
+        "from": "result.job"
+      },
+      "scope": {
+        "changes": [
+          "param:paths"
+        ]
+      },
+      "icon": "delete",
+      "long": true,
+      "run": {
+        "provider": "shell",
+        "call": "jobs.start",
+        "args": [
+          "trash",
+          "{paths*}"
+        ]
+      }
+    },
+    {
+      "id": "tacit.files.delete-selected",
+      "version": 1,
+      "name": "Delete for good",
+      "does": "Delete the files selected in Files without the trash. It cannot be taken back.",
+      "words": {
+        "en": [
+          "delete permanently",
+          "delete forever",
+          "shred",
+          "erase"
+        ]
+      },
+      "risk": "removes",
+      "undo": {
+        "kind": "cannot"
+      },
+      "scope": {
+        "changes": [
+          "app"
+        ],
+        "app": "tacit.files"
+      },
+      "keys": "Shift+Delete",
+      "icon": "delete_forever",
+      "run": {
+        "provider": "shell",
+        "call": "files.act",
+        "args": [
+          "deleteNow"
+        ]
+      },
+      "available": {
+        "app": "tacit.files"
+      },
+      "ask": "It does not go to the trash."
+    },
+    {
+      "id": "tacit.files.focus-lens",
+      "version": 1,
+      "name": "Open view in Files",
+      "does": "Open this folder and selection directly in Files.",
+      "words": {
+        "en": [
+          "open in files",
+          "open view in files",
+          "focus folder",
+          "switch to files"
+        ]
+      },
+      "params": [
+        {
+          "name": "session",
+          "type": "text",
+          "required": true,
+          "help": "The folder and selection to open in Files."
+        }
+      ],
+      "risk": "reads",
+      "undo": {
+        "kind": "nothing"
+      },
+      "scope": {
+        "reads": [
+          "app"
+        ],
+        "app": "tacit.files"
+      },
+      "icon": "open_in_new",
+      "run": {
+        "provider": "shell",
+        "call": "files.focusLens",
+        "args": [
+          "{session}"
+        ]
+      }
+    }
+  ]
+}

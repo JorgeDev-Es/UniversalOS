@@ -1,0 +1,130 @@
+#!/bin/sh
+# tacit-app - one instance of one of the desktop's own quickshell apps, reachable and in front.
+#
+#   tacit-app ensure <app>            make sure it answers; prints "up" or "started"
+#   tacit-app call <app> <fn> [args]  one IPC call to it
+#   tacit-app focus <app>             bring its window forward
+#
+# <app> is praxis (claude.qml), graphis (code.qml), viewer (viewer.qml), activity (activity.qml) or store (store.qml, "Apps"). `ensure` exits non-zero, having said so on
+# screen, when the app cannot be reached; the caller decides what to do without it.
+#
+# claude-hand, code-open and code-file each carried their own copy of this - the same probe, lock,
+# setsid, poll, log trim, failure notice and pid focus, with small divergences that made them
+# behave differently under a race, and code-open had no lock at all, which is why the launcher
+# started a second editor beside the one already running. One copy, three one-line callers.
+TACIT_SHELL=${TACIT_SHELL:-$HOME/.config/quickshell/tacit}  # the shell's folder (the package sets TACIT_SHELL)
+TACIT_BIN=${TACIT_BIN:-$HOME/.local/bin}
+export QML_IMPORT_PATH="$HOME/.local/lib/qml${QML_IMPORT_PATH:+:$QML_IMPORT_PATH}"   # Tacit.Edit and Tacit.Sand are installed there (native/*/build.sh)
+export QS_NO_RELOAD_POPUP=1
+set -u
+rt="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+ipc_bin="$TACIT_BIN/tacit-ipc"
+use_fast_ipc=0
+if [ -x "$ipc_bin" ] && [ -d "$rt/quickshell/by-path" ]; then
+	use_fast_ipc=1
+fi
+
+app_paths() {
+	case "$1" in
+	praxis)
+		qml="$TACIT_SHELL/claude.qml"; target=claudeapp
+		log="$HOME/.cache/claude-app.log"; lock=claude-app; shown=Praxis ;;
+	graphis)
+		qml="$TACIT_SHELL/code.qml"; target=code
+		log="$HOME/.cache/code.log"; lock=code-app; shown=Graphis ;;
+	viewer)
+		qml="$TACIT_SHELL/viewer.qml"; target=viewer
+		log="$HOME/.cache/viewer.log"; lock=viewer-app; shown=Viewer ;;
+	activity)
+		qml="$TACIT_SHELL/activity.qml"; target=activity
+		log="$HOME/.cache/activity.log"; lock=activity-app; shown=Activity ;;
+	store)
+		qml="$TACIT_SHELL/store.qml"; target=store
+		log="$HOME/.cache/store.log"; lock=store-app; shown=Apps ;;
+	*)
+		echo "tacit-app: no app called '$1'" >&2; exit 2 ;;
+	esac
+}
+
+# `qs ipc` picks the instance by config path, so every call names the same -p as the launch.
+# Bounded: an app whose main thread is wedged takes the call and never answers it, and every launcher click and file
+# open waited on it forever; one that does not answer in 3 s counts as not up.
+up() {
+	if [ "$use_fast_ipc" = 1 ]; then
+		"$ipc_bin" -t 3000 -p "$qml" ipc call "$target" state >/dev/null 2>&1
+	else
+		timeout 3 qs -p "$qml" ipc call "$target" state >/dev/null 2>&1
+	fi
+}
+
+cmd=${1:-}
+[ $# -ge 2 ] || { echo "tacit-app: ensure|call|focus <praxis|graphis|viewer|activity|store>" >&2; exit 2; }
+app_paths "$2"
+
+case "$cmd" in
+ensure)
+	if up; then
+		echo up
+		exit 0
+	fi
+	# One launch at a time: two callers at once (a double click, or the launcher and a file open)
+	# both saw "not up" and both started an instance, and each instance is a window. Never /tmp:
+	# that path is shared between users, and a redirection onto a stranger's file exits this
+	# script before it can say anything.
+	lockfile="$rt/$lock.lock"
+	touch "$lockfile" 2>/dev/null && [ -w "$lockfile" ] || {
+		echo "tacit-app: cannot use $lockfile" >&2
+		exit 1
+	}
+	exec 9>"$lockfile"
+	flock 9
+	state=started
+	ready=0
+	if up; then
+		state=up          # somebody else started it while we waited for the lock
+		ready=1
+	else
+		# A startup failure used to be completely silent: no window, no message, no log.
+		mkdir -p "$HOME/.cache" 2>/dev/null
+		[ -f "$log" ] && [ "$(wc -c < "$log")" -gt 2000000 ] &&
+			{ tail -c 500000 "$log" > "$log.trim" && mv "$log.trim" "$log"; }
+		# -n: exit at once if an instance is somehow already up rather than run two, of which the
+		# second is invisible but takes every ipc call that arrives while both live.
+		setsid qs -n -p "$qml" >> "$log" 2>&1 &
+		started=$!
+		# A cold start (first after boot or an update, a loaded disk) can take well over 6 s; the wait is by the clock,
+		# as an `up` against a wedged app takes 3 s itself. It ends when qs does: an app that fails as it starts (a QML
+		# error, a missing module) used to keep every launcher click and file open waiting the whole 20 s.
+		if [ "$use_fast_ipc" = 1 ]; then
+			"$ipc_bin" --pid "$started" -t 3000 --wait-ms 20000 ipc call "$target" state >/dev/null 2>&1 && ready=1
+		else
+			end=$(( $(date +%s) + 20 ))
+			while [ "$(date +%s)" -lt "$end" ] && kill -0 "$started" 2>/dev/null && ! up; do sleep 0.1; done
+			up && ready=1
+		fi
+	fi
+	flock -u 9
+	if [ "$ready" != 1 ]; then
+		hyprctl notify -1 8000 "rgb(ff5555)" "$shown did not start - see $log" >/dev/null 2>&1
+		notify-send -u critical "$shown did not start" "See $log" >/dev/null 2>&1
+		exit 1
+	fi
+	echo "$state"
+	;;
+call)
+	shift 2
+	if [ "$use_fast_ipc" = 1 ]; then
+		exec "$ipc_bin" -t 5000 -p "$qml" ipc call "$target" "$@"
+	fi
+	exec timeout 5 qs -p "$qml" ipc call "$target" "$@"   # the caller reads its output and its status
+	;;
+focus)
+	pid=$(pgrep -f -- "-p $qml$" | head -1)   # anchored: the instance, not an `ipc call` helper
+	[ -n "$pid" ] && hyprctl dispatch "hl.dsp.focus({ window = \"pid:$pid\" })" >/dev/null 2>&1
+	exit 0
+	;;
+*)
+	echo "tacit-app: ensure|call|focus <praxis|graphis|viewer|activity|store>" >&2
+	exit 2
+	;;
+esac

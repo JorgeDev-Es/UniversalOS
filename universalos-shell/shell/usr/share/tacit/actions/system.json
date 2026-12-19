@@ -1,0 +1,394 @@
+{
+  "format": 1,
+  "app": "tacit.system",
+  "name": "System",
+  "exe": [
+    "quickshell"
+  ],
+  "actions": [
+    {
+      "id": "tacit.system.timer",
+      "version": 1,
+      "name": "Start a timer",
+      "does": "Count down in the notch and alert you when time is up.",
+      "words": {
+        "en": [
+          "timer",
+          "countdown",
+          "alarm",
+          "remind me",
+          "minutes"
+        ]
+      },
+      "params": [
+        {
+          "name": "seconds",
+          "type": "number",
+          "min": 1,
+          "max": 86400,
+          "step": 1,
+          "unit": "s",
+          "required": true,
+          "help": "How long, in seconds."
+        }
+      ],
+      "risk": "changes",
+      "undo": {
+        "kind": "inverse",
+        "action": "tacit.system.timer-stop"
+      },
+      "scope": {
+        "reads": [
+          "none"
+        ],
+        "changes": [
+          "app"
+        ],
+        "app": "tacit.system"
+      },
+      "icon": "timer",
+      "run": {
+        "provider": "shell",
+        "call": "timer.countdown",
+        "args": [
+          "{seconds}"
+        ]
+      }
+    },
+    {
+      "id": "tacit.system.timer-stop",
+      "version": 1,
+      "name": "Stop the timer",
+      "does": "Stop the active countdown or focus timer.",
+      "words": {
+        "en": [
+          "stop timer",
+          "cancel timer",
+          "clear timer"
+        ]
+      },
+      "risk": "changes",
+      "undo": {
+        "kind": "harmless"
+      },
+      "scope": {
+        "reads": [
+          "none"
+        ],
+        "changes": [
+          "app"
+        ],
+        "app": "tacit.system"
+      },
+      "icon": "timer_off",
+      "run": {
+        "provider": "shell",
+        "call": "timer.stop"
+      }
+    },
+    {
+      "id": "tacit.system.pomodoro",
+      "version": 1,
+      "name": "Focus timer",
+      "does": "Start or pause a focus timer session.",
+      "words": {
+        "en": [
+          "pomodoro",
+          "focus timer",
+          "work timer",
+          "deep work"
+        ]
+      },
+      "risk": "changes",
+      "undo": {
+        "kind": "inverse",
+        "action": "tacit.system.timer-stop"
+      },
+      "scope": {
+        "reads": [
+          "none"
+        ],
+        "changes": [
+          "app"
+        ],
+        "app": "tacit.system"
+      },
+      "icon": "timer",
+      "run": {
+        "provider": "shell",
+        "call": "timer.pomodoro"
+      }
+    },
+    {
+      "id": "tacit.system.night-light",
+      "version": 1,
+      "name": "Toggle night light",
+      "does": "Warm screen colours for evening comfort or restore normal tones.",
+      "words": {
+        "en": [
+          "night light",
+          "blue light",
+          "warm display",
+          "evening mode"
+        ]
+      },
+      "params": [
+        {
+          "name": "on",
+          "type": "bool",
+          "required": true,
+          "value_words": {
+            "true": {
+              "en": [
+                "on",
+                "enable",
+                "warm"
+              ]
+            },
+            "false": {
+              "en": [
+                "off",
+                "disable",
+                "normal"
+              ]
+            }
+          },
+          "help": "Turn night light on or off."
+        }
+      ],
+      "risk": "changes",
+      "undo": {
+        "kind": "inverse",
+        "action": "tacit.system.night-light"
+      },
+      "scope": {
+        "changes": [
+          "system:display"
+        ]
+      },
+      "icon": "nightlight",
+      "run": {
+        "provider": "shell",
+        "call": "nightLight.set",
+        "args": [
+          "{on}"
+        ]
+      }
+    },
+    {
+      "id": "tacit.system.do-not-disturb",
+      "version": 1,
+      "name": "Toggle Do not disturb",
+      "does": "Silence or restore desktop notifications.",
+      "words": {
+        "en": [
+          "do not disturb",
+          "dnd",
+          "quiet",
+          "mute notifications"
+        ]
+      },
+      "params": [
+        {
+          "name": "on",
+          "type": "bool",
+          "required": true,
+          "value_words": {
+            "true": {
+              "en": [
+                "on",
+                "enable",
+                "quiet",
+                "mute"
+              ]
+            },
+            "false": {
+              "en": [
+                "off",
+                "disable",
+                "unmute"
+              ]
+            }
+          },
+          "help": "Turn Do not disturb on or off."
+        }
+      ],
+      "risk": "changes",
+      "undo": {
+        "kind": "inverse",
+        "action": "tacit.system.do-not-disturb"
+      },
+      "scope": {
+        "changes": [
+          "system:settings"
+        ]
+      },
+      "icon": "do_not_disturb_on",
+      "run": {
+        "provider": "shell",
+        "call": "notifications.setSilent",
+        "args": [
+          "{on}"
+        ]
+      }
+    },
+    {
+      "id": "tacit.system.brightness",
+      "version": 1,
+      "name": "Set screen brightness",
+      "does": "Adjust the display brightness percentage.",
+      "words": {
+        "en": [
+          "brightness",
+          "dim",
+          "brighter",
+          "backlight"
+        ]
+      },
+      "params": [
+        {
+          "name": "percent",
+          "type": "number",
+          "min": 5,
+          "max": 100,
+          "step": 1,
+          "unit": "%",
+          "required": true,
+          "help": "Brightness percentage (5 to 100)."
+        }
+      ],
+      "risk": "changes",
+      "undo": {
+        "kind": "inverse",
+        "action": "tacit.system.brightness",
+        "values": {
+          "percent": "{result.before}"
+        }
+      },
+      "scope": {
+        "changes": [
+          "system:display"
+        ]
+      },
+      "icon": "brightness_6",
+      "run": {
+        "provider": "shell",
+        "call": "brightness.set",
+        "args": [
+          "{percent}"
+        ]
+      }
+    },
+    {
+      "id": "tacit.system.keep-awake",
+      "version": 1,
+      "name": "Toggle keep awake",
+      "does": "Prevent or allow automatic screen sleep.",
+      "words": {
+        "en": [
+          "keep awake",
+          "caffeine",
+          "stay awake",
+          "prevent sleep"
+        ]
+      },
+      "risk": "changes",
+      "undo": {
+        "kind": "inverse",
+        "action": "tacit.system.keep-awake"
+      },
+      "scope": {
+        "changes": [
+          "system:power"
+        ]
+      },
+      "icon": "coffee",
+      "run": {
+        "provider": "shell",
+        "call": "idle.toggle"
+      }
+    },
+    {
+      "id": "tacit.system.screenshot",
+      "version": 1,
+      "name": "Capture region screenshot",
+      "does": "Take a screenshot of a selected region on screen.",
+      "words": {
+        "en": [
+          "screenshot",
+          "capture screen",
+          "snip"
+        ]
+      },
+      "risk": "changes",
+      "undo": {
+        "kind": "token"
+      },
+      "scope": {
+        "changes": [
+          "none"
+        ]
+      },
+      "icon": "screenshot_region",
+      "run": {
+        "provider": "shell",
+        "call": "region.screenshot"
+      }
+    },
+    {
+      "id": "tacit.system.lasso",
+      "version": 1,
+      "name": "Point at screen",
+      "does": "Select a screen region and redact sensitive details before attaching it.",
+      "words": {
+        "en": [
+          "point at screen",
+          "select screen region",
+          "mask screen",
+          "redact region"
+        ]
+      },
+      "risk": "changes",
+      "undo": {
+        "kind": "token"
+      },
+      "scope": {
+        "changes": [
+          "none"
+        ]
+      },
+      "icon": "screenshot_region",
+      "run": {
+        "provider": "shell",
+        "call": "region.lasso"
+      }
+    },
+    {
+      "id": "tacit.system.lock",
+      "version": 1,
+      "name": "Lock screen",
+      "does": "Lock this computer right away.",
+      "words": {
+        "en": [
+          "lock",
+          "lock screen",
+          "step away"
+        ]
+      },
+      "risk": "changes",
+      "undo": {
+        "kind": "harmless"
+      },
+      "scope": {
+        "changes": [
+          "system:session"
+        ]
+      },
+      "icon": "lock",
+      "run": {
+        "provider": "shell",
+        "call": "lock.activate"
+      }
+    }
+  ]
+}

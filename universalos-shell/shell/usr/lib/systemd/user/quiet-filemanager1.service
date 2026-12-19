@@ -1,0 +1,23 @@
+[Unit]
+Description=FileManager1 for Tacit: "show in folder" opens Files, not Nautilus
+After=tacit-session.target
+PartOf=tacit-session.target
+
+[Service]
+# The name has to stay owned for the whole session: released, it goes to Nautilus the first time
+# any GTK app activates org.gnome.Nautilus, and D-Bus then never activates this again.
+Type=dbus
+BusName=org.freedesktop.FileManager1
+ExecStart=/usr/lib/tacit/bin/quiet-filemanager1
+Restart=on-failure
+RestartSec=2
+# it waits on a bus name and spawns one short qs call per request
+MemoryHigh=64M
+NoNewPrivileges=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+# Note: ProtectKernelTunables/ProtectControlGroups omitted in systemd --user because mount-ns forks a private userns that breaks /proc/<pid>/exe SO_PEERCRED auth.
+UMask=0077
+
+[Install]
+WantedBy=tacit-session.target

@@ -1,0 +1,1019 @@
+{
+  "format": 1,
+  "app": "tacit.settings",
+  "name": "Settings",
+  "exe": [
+    "quickshell"
+  ],
+  "actions": [
+    {
+      "id": "tacit.settings.look",
+      "version": 1,
+      "name": "Appearance",
+      "does": "Wallpaper, colours, type and how much shows through.",
+      "words": {
+        "en": [
+          "dark mode",
+          "wallpaper",
+          "slideshow",
+          "lock screen",
+          "colours",
+          "colors",
+          "palette",
+          "accent",
+          "theme",
+          "transparency",
+          "see through",
+          "blur",
+          "font"
+        ]
+      },
+      "risk": "reads",
+      "undo": {
+        "kind": "nothing"
+      },
+      "scope": {
+        "reads": [
+          "none"
+        ]
+      },
+      "icon": "palette",
+      "run": {
+        "provider": "shell",
+        "call": "settings.page",
+        "args": [
+          "look"
+        ]
+      }
+    },
+    {
+      "id": "tacit.settings.notch",
+      "version": 1,
+      "name": "Notch",
+      "does": "What the notch shows, and for how long.",
+      "words": {
+        "en": [
+          "notch",
+          "island",
+          "hover",
+          "notifications",
+          "volume",
+          "brightness",
+          "timers",
+          "downloads",
+          "agents",
+          "music"
+        ]
+      },
+      "risk": "reads",
+      "undo": {
+        "kind": "nothing"
+      },
+      "scope": {
+        "reads": [
+          "none"
+        ]
+      },
+      "icon": "call_to_action",
+      "run": {
+        "provider": "shell",
+        "call": "settings.page",
+        "args": [
+          "notch"
+        ]
+      }
+    },
+    {
+      "id": "tacit.settings.desktop",
+      "version": 1,
+      "name": "Desktop",
+      "does": "The corners, the overview and widgets.",
+      "words": {
+        "en": [
+          "corners",
+          "hot corner",
+          "overview",
+          "workspaces",
+          "widgets",
+          "clock",
+          "weather",
+          "calendar"
+        ]
+      },
+      "risk": "reads",
+      "undo": {
+        "kind": "nothing"
+      },
+      "scope": {
+        "reads": [
+          "none"
+        ]
+      },
+      "icon": "desktop_windows",
+      "run": {
+        "provider": "shell",
+        "call": "settings.page",
+        "args": [
+          "desktop"
+        ]
+      }
+    },
+    {
+      "id": "tacit.settings.windows",
+      "version": 1,
+      "name": "Windows",
+      "does": "Tiling, gaps, corners and motion.",
+      "words": {
+        "en": [
+          "tiling",
+          "layout",
+          "gaps",
+          "border",
+          "rounding",
+          "corners",
+          "opacity",
+          "blur",
+          "animations"
+        ]
+      },
+      "risk": "reads",
+      "undo": {
+        "kind": "nothing"
+      },
+      "scope": {
+        "reads": [
+          "none"
+        ]
+      },
+      "icon": "select_window",
+      "run": {
+        "provider": "shell",
+        "call": "settings.page",
+        "args": [
+          "windows"
+        ]
+      }
+    },
+    {
+      "id": "tacit.settings.notifications",
+      "version": 1,
+      "name": "Notifications",
+      "does": "Do not disturb, and how pop-ups behave.",
+      "words": {
+        "en": [
+          "do not disturb",
+          "dnd",
+          "quiet",
+          "silent",
+          "pop-up",
+          "popup"
+        ]
+      },
+      "risk": "reads",
+      "undo": {
+        "kind": "nothing"
+      },
+      "scope": {
+        "reads": [
+          "none"
+        ]
+      },
+      "icon": "notifications",
+      "run": {
+        "provider": "shell",
+        "call": "settings.page",
+        "args": [
+          "notifications"
+        ]
+      }
+    },
+    {
+      "id": "tacit.settings.network",
+      "version": 1,
+      "name": "Network",
+      "does": "Wi-Fi, VPN and sharing.",
+      "words": {
+        "en": [
+          "wifi",
+          "wi-fi",
+          "wireless",
+          "vpn",
+          "internet"
+        ]
+      },
+      "risk": "reads",
+      "undo": {
+        "kind": "nothing"
+      },
+      "scope": {
+        "reads": [
+          "system:network"
+        ]
+      },
+      "icon": "wifi",
+      "run": {
+        "provider": "shell",
+        "call": "settings.page",
+        "args": [
+          "network"
+        ]
+      }
+    },
+    {
+      "id": "tacit.settings.bluetooth",
+      "version": 1,
+      "name": "Bluetooth",
+      "does": "The adapter and the devices you have kept.",
+      "words": {
+        "en": [
+          "pair",
+          "devices",
+          "headphones",
+          "headset",
+          "speaker",
+          "connect"
+        ]
+      },
+      "risk": "reads",
+      "undo": {
+        "kind": "nothing"
+      },
+      "scope": {
+        "reads": [
+          "system:bluetooth"
+        ]
+      },
+      "icon": "bluetooth",
+      "run": {
+        "provider": "shell",
+        "call": "settings.page",
+        "args": [
+          "bluetooth"
+        ]
+      }
+    },
+    {
+      "id": "tacit.settings.sound",
+      "version": 1,
+      "name": "Sound",
+      "does": "Output, input and what the keys do.",
+      "words": {
+        "en": [
+          "volume",
+          "output",
+          "speakers",
+          "headphones",
+          "microphone",
+          "mic",
+          "ear protection"
+        ]
+      },
+      "risk": "reads",
+      "undo": {
+        "kind": "nothing"
+      },
+      "scope": {
+        "reads": [
+          "system:audio"
+        ]
+      },
+      "icon": "volume_up",
+      "run": {
+        "provider": "shell",
+        "call": "settings.page",
+        "args": [
+          "sound"
+        ]
+      }
+    },
+    {
+      "id": "tacit.settings.display",
+      "version": 1,
+      "name": "Display & power",
+      "does": "Brightness, scale, night light and battery.",
+      "words": {
+        "en": [
+          "screen",
+          "brightness",
+          "scale",
+          "resolution",
+          "monitor",
+          "night light",
+          "battery",
+          "power mode",
+          "sleep"
+        ]
+      },
+      "risk": "reads",
+      "undo": {
+        "kind": "nothing"
+      },
+      "scope": {
+        "reads": [
+          "system:display",
+          "system:power"
+        ]
+      },
+      "icon": "brightness_6",
+      "run": {
+        "provider": "shell",
+        "call": "settings.page",
+        "args": [
+          "display"
+        ]
+      }
+    },
+    {
+      "id": "tacit.settings.input",
+      "version": 1,
+      "name": "Keyboard & touchpad",
+      "does": "Layout, shortcuts, scrolling, pointer and dictation.",
+      "words": {
+        "en": [
+          "keyboard shortcuts",
+          "hotkeys",
+          "layout",
+          "touchpad",
+          "trackpad",
+          "mouse speed",
+          "dictation"
+        ]
+      },
+      "risk": "reads",
+      "undo": {
+        "kind": "nothing"
+      },
+      "scope": {
+        "reads": [
+          "system:settings"
+        ]
+      },
+      "icon": "keyboard",
+      "run": {
+        "provider": "shell",
+        "call": "settings.page",
+        "args": [
+          "input"
+        ]
+      }
+    },
+    {
+      "id": "tacit.settings.lock",
+      "version": 1,
+      "name": "Lock & sleep",
+      "does": "What happens when you step away.",
+      "words": {
+        "en": [
+          "lock screen",
+          "password",
+          "keyring",
+          "idle",
+          "timeout",
+          "sleep"
+        ]
+      },
+      "risk": "reads",
+      "undo": {
+        "kind": "nothing"
+      },
+      "scope": {
+        "reads": [
+          "system:session"
+        ]
+      },
+      "icon": "lock",
+      "run": {
+        "provider": "shell",
+        "call": "settings.page",
+        "args": [
+          "lock"
+        ]
+      }
+    },
+    {
+      "id": "tacit.settings.access",
+      "version": 1,
+      "name": "Accessibility",
+      "does": "Text size, motion and the pointer.",
+      "words": {
+        "en": [
+          "bigger text",
+          "larger text",
+          "accessibility",
+          "text size",
+          "reduce motion",
+          "cursor size"
+        ]
+      },
+      "risk": "reads",
+      "undo": {
+        "kind": "nothing"
+      },
+      "scope": {
+        "reads": [
+          "system:settings"
+        ]
+      },
+      "icon": "accessibility_new",
+      "run": {
+        "provider": "shell",
+        "call": "settings.page",
+        "args": [
+          "access"
+        ]
+      }
+    },
+    {
+      "id": "tacit.settings.apps",
+      "version": 1,
+      "name": "Apps & services",
+      "does": "What opens at login, and which app opens what.",
+      "words": {
+        "en": [
+          "startup",
+          "login",
+          "autostart",
+          "default apps",
+          "browser",
+          "files",
+          "mail"
+        ]
+      },
+      "risk": "reads",
+      "undo": {
+        "kind": "nothing"
+      },
+      "scope": {
+        "reads": [
+          "system:settings"
+        ]
+      },
+      "icon": "apps",
+      "run": {
+        "provider": "shell",
+        "call": "settings.page",
+        "args": [
+          "apps"
+        ]
+      }
+    },
+    {
+      "id": "tacit.settings.palette",
+      "version": 1,
+      "name": "Palette & search",
+      "does": "What the palette finds, and its shortcuts.",
+      "words": {
+        "en": [
+          "search",
+          "launcher",
+          "sections",
+          "clipboard",
+          "actions",
+          "web search"
+        ]
+      },
+      "risk": "reads",
+      "undo": {
+        "kind": "nothing"
+      },
+      "scope": {
+        "reads": [
+          "system:settings"
+        ]
+      },
+      "icon": "search",
+      "run": {
+        "provider": "shell",
+        "call": "settings.page",
+        "args": [
+          "palette"
+        ]
+      }
+    },
+    {
+      "id": "tacit.settings.time",
+      "version": 1,
+      "name": "Language & time",
+      "does": "Language, clock, date format and time zone.",
+      "words": {
+        "en": [
+          "language",
+          "locale",
+          "date",
+          "time",
+          "clock",
+          "timezone"
+        ]
+      },
+      "risk": "reads",
+      "undo": {
+        "kind": "nothing"
+      },
+      "scope": {
+        "reads": [
+          "system:settings"
+        ]
+      },
+      "icon": "translate",
+      "run": {
+        "provider": "shell",
+        "call": "settings.page",
+        "args": [
+          "time"
+        ]
+      }
+    },
+    {
+      "id": "tacit.settings.account",
+      "version": 1,
+      "name": "Your account",
+      "does": "Your name, picture and password.",
+      "words": {
+        "en": [
+          "change password",
+          "name",
+          "user",
+          "picture",
+          "avatar",
+          "password"
+        ]
+      },
+      "risk": "reads",
+      "undo": {
+        "kind": "nothing"
+      },
+      "scope": {
+        "reads": [
+          "system:session"
+        ]
+      },
+      "icon": "account_circle",
+      "run": {
+        "provider": "shell",
+        "call": "settings.page",
+        "args": [
+          "account"
+        ]
+      }
+    },
+    {
+      "id": "tacit.settings.accounts",
+      "version": 1,
+      "name": "AI agents",
+      "does": "What Praxis and the notch's Ask use.",
+      "words": {
+        "en": [
+          "accounts",
+          "agents",
+          "ai",
+          "claude",
+          "codex",
+          "antigravity",
+          "opencode",
+          "api key",
+          "sign in"
+        ]
+      },
+      "risk": "reads",
+      "undo": {
+        "kind": "nothing"
+      },
+      "scope": {
+        "reads": [
+          "system:settings"
+        ]
+      },
+      "icon": "key",
+      "run": {
+        "provider": "shell",
+        "call": "settings.page",
+        "args": [
+          "accounts"
+        ]
+      }
+    },
+    {
+      "id": "tacit.settings.about",
+      "version": 1,
+      "name": "About",
+      "does": "This machine, this desktop and its updates.",
+      "words": {
+        "en": [
+          "version",
+          "model",
+          "processor",
+          "memory",
+          "storage",
+          "disk",
+          "system",
+          "updates"
+        ]
+      },
+      "risk": "reads",
+      "undo": {
+        "kind": "nothing"
+      },
+      "scope": {
+        "reads": [
+          "none"
+        ]
+      },
+      "icon": "info",
+      "run": {
+        "provider": "shell",
+        "call": "settings.page",
+        "args": [
+          "about"
+        ]
+      }
+    },
+    {
+      "id": "tacit.settings.updates",
+      "version": 1,
+      "name": "System updates",
+      "does": "See waiting updates, schedule tonight, or check now.",
+      "words": {
+        "en": [
+          "updates",
+          "check for updates",
+          "update tonight",
+          "restore point"
+        ]
+      },
+      "risk": "reads",
+      "undo": {
+        "kind": "nothing"
+      },
+      "scope": {
+        "reads": [
+          "system:settings"
+        ]
+      },
+      "icon": "system_update",
+      "run": {
+        "provider": "shell",
+        "call": "settings.page",
+        "args": [
+          "about:updates"
+        ]
+      }
+    },
+    {
+      "id": "tacit.settings.night-light",
+      "version": 1,
+      "name": "Night light",
+      "does": "Warm the screen colours for evening use, or return them to normal.",
+      "words": {
+        "en": [
+          "night light",
+          "blue light",
+          "warm screen",
+          "eye comfort"
+        ]
+      },
+      "params": [
+        {
+          "name": "on",
+          "type": "bool",
+          "required": true,
+          "value_words": {
+            "true": {
+              "en": [
+                "on",
+                "enable",
+                "warm"
+              ]
+            },
+            "false": {
+              "en": [
+                "off",
+                "disable",
+                "normal"
+              ]
+            }
+          },
+          "help": "Turn night light on or off."
+        }
+      ],
+      "risk": "changes",
+      "undo": {
+        "kind": "inverse",
+        "action": "tacit.settings.night-light"
+      },
+      "scope": {
+        "changes": [
+          "system:display"
+        ]
+      },
+      "icon": "nightlight",
+      "run": {
+        "provider": "shell",
+        "call": "nightLight.set",
+        "args": [
+          "{on}"
+        ]
+      }
+    },
+    {
+      "id": "tacit.settings.do-not-disturb",
+      "version": 1,
+      "name": "Do not disturb",
+      "does": "Silence or allow desktop notification pop-ups.",
+      "words": {
+        "en": [
+          "do not disturb",
+          "dnd",
+          "mute notifications",
+          "quiet mode"
+        ]
+      },
+      "params": [
+        {
+          "name": "on",
+          "type": "bool",
+          "required": true,
+          "value_words": {
+            "true": {
+              "en": [
+                "on",
+                "enable",
+                "mute",
+                "quiet"
+              ]
+            },
+            "false": {
+              "en": [
+                "off",
+                "disable",
+                "unmute"
+              ]
+            }
+          },
+          "help": "Turn Do not disturb on or off."
+        }
+      ],
+      "risk": "changes",
+      "undo": {
+        "kind": "inverse",
+        "action": "tacit.settings.do-not-disturb"
+      },
+      "scope": {
+        "changes": [
+          "system:settings"
+        ]
+      },
+      "icon": "do_not_disturb_on",
+      "run": {
+        "provider": "shell",
+        "call": "notifications.setSilent",
+        "args": [
+          "{on}"
+        ]
+      }
+    },
+    {
+      "id": "tacit.settings.timer",
+      "version": 1,
+      "name": "Start a timer",
+      "does": "Count down in the notch and alert you when time is up.",
+      "words": {
+        "en": [
+          "timer",
+          "countdown",
+          "alarm",
+          "remind me"
+        ]
+      },
+      "params": [
+        {
+          "name": "seconds",
+          "type": "number",
+          "min": 1,
+          "max": 86400,
+          "step": 1,
+          "unit": "s",
+          "required": true,
+          "help": "How long, in seconds."
+        }
+      ],
+      "risk": "changes",
+      "undo": {
+        "kind": "inverse",
+        "action": "tacit.settings.timer-stop"
+      },
+      "scope": {
+        "changes": [
+          "system:settings"
+        ]
+      },
+      "icon": "timer",
+      "run": {
+        "provider": "shell",
+        "call": "timer.countdown",
+        "args": [
+          "{seconds}"
+        ]
+      }
+    },
+    {
+      "id": "tacit.settings.timer-stop",
+      "version": 1,
+      "name": "Stop the timer",
+      "does": "Stop the active countdown or focus timer.",
+      "words": {
+        "en": [
+          "stop timer",
+          "cancel timer",
+          "clear timer"
+        ]
+      },
+      "risk": "changes",
+      "undo": {
+        "kind": "harmless"
+      },
+      "scope": {
+        "changes": [
+          "system:settings"
+        ]
+      },
+      "icon": "timer_off",
+      "run": {
+        "provider": "shell",
+        "call": "timer.stop"
+      }
+    },
+    {
+      "id": "tacit.settings.brightness",
+      "version": 1,
+      "name": "Screen brightness",
+      "does": "Set the display brightness level.",
+      "words": {
+        "en": [
+          "brightness",
+          "dim screen",
+          "brighter",
+          "backlight"
+        ]
+      },
+      "params": [
+        {
+          "name": "percent",
+          "type": "number",
+          "min": 5,
+          "max": 100,
+          "step": 1,
+          "unit": "%",
+          "required": true,
+          "help": "Brightness percentage (5 to 100)."
+        }
+      ],
+      "risk": "changes",
+      "undo": {
+        "kind": "inverse",
+        "action": "tacit.settings.brightness",
+        "values": {
+          "percent": "{result.before}"
+        }
+      },
+      "scope": {
+        "changes": [
+          "system:display"
+        ]
+      },
+      "icon": "brightness_6",
+      "run": {
+        "provider": "shell",
+        "call": "brightness.set",
+        "args": [
+          "{percent}"
+        ]
+      }
+    },
+    {
+      "id": "tacit.settings.keep-awake",
+      "version": 1,
+      "name": "Keep awake",
+      "does": "Toggle preventing the screen from sleeping while you work.",
+      "words": {
+        "en": [
+          "keep awake",
+          "caffeine",
+          "prevent sleep",
+          "stay awake",
+          "idle"
+        ]
+      },
+      "risk": "changes",
+      "undo": {
+        "kind": "inverse",
+        "action": "tacit.settings.keep-awake"
+      },
+      "scope": {
+        "changes": [
+          "system:power"
+        ]
+      },
+      "icon": "coffee",
+      "run": {
+        "provider": "shell",
+        "call": "idle.toggle"
+      }
+    },
+    {
+      "id": "tacit.settings.power-mode",
+      "version": 1,
+      "name": "Power mode",
+      "does": "Open Display & power settings to switch battery saver, balanced, or fastest.",
+      "words": {
+        "en": [
+          "power mode",
+          "power profile",
+          "battery saver",
+          "balanced",
+          "performance",
+          "fastest"
+        ]
+      },
+      "risk": "reads",
+      "undo": {
+        "kind": "nothing"
+      },
+      "scope": {
+        "reads": [
+          "system:power"
+        ]
+      },
+      "icon": "airwave",
+      "run": {
+        "provider": "shell",
+        "call": "settings.page",
+        "args": [
+          "display"
+        ]
+      }
+    },
+    {
+      "id": "tacit.settings.updates-tonight",
+      "version": 1,
+      "name": "Schedule or cancel updates",
+      "does": "Open System updates to schedule overnight installation or cancel tonight.",
+      "words": {
+        "en": [
+          "update tonight",
+          "updates tonight",
+          "schedule update",
+          "cancel update",
+          "cancel updates"
+        ]
+      },
+      "risk": "reads",
+      "undo": {
+        "kind": "nothing"
+      },
+      "scope": {
+        "reads": [
+          "system:settings"
+        ]
+      },
+      "icon": "system_update",
+      "run": {
+        "provider": "shell",
+        "call": "settings.page",
+        "args": [
+          "about:updates"
+        ]
+      }
+    },
+    {
+      "id": "tacit.settings.reduce-motion",
+      "version": 1,
+      "name": "Reduce motion",
+      "does": "Open Accessibility settings to toggle reduced interface motion.",
+      "words": {
+        "en": [
+          "reduce motion",
+          "less animation",
+          "no animations",
+          "motion"
+        ]
+      },
+      "risk": "reads",
+      "undo": {
+        "kind": "nothing"
+      },
+      "scope": {
+        "reads": [
+          "system:settings"
+        ]
+      },
+      "icon": "accessibility_new",
+      "run": {
+        "provider": "shell",
+        "call": "settings.page",
+        "args": [
+          "access"
+        ]
+      }
+    }
+  ]
+}

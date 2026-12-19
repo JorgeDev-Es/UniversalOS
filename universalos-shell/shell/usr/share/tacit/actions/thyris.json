@@ -1,0 +1,770 @@
+{
+  "format": 1,
+  "app": "tacit.thyris",
+  "name": "Thyris",
+  "exe": [
+    "browser",
+    "thyris"
+  ],
+  "actions": [
+    {
+      "id": "tacit.thyris.open",
+      "version": 1,
+      "name": "Open Thyris",
+      "does": "Open or focus your web browser.",
+      "words": {
+        "en": [
+          "browser",
+          "web",
+          "thyris",
+          "internet"
+        ]
+      },
+      "risk": "reads",
+      "undo": {
+        "kind": "nothing"
+      },
+      "scope": {
+        "reads": [
+          "app"
+        ],
+        "app": "tacit.thyris"
+      },
+      "icon": "public",
+      "run": {
+        "provider": "live",
+        "launch": "thyris.desktop"
+      }
+    },
+    {
+      "id": "tacit.thyris.open-url",
+      "version": 1,
+      "name": "Open a web page",
+      "does": "Open a website address in a Thyris tab.",
+      "words": {
+        "en": [
+          "open url",
+          "open link",
+          "visit",
+          "go to site",
+          "browse"
+        ]
+      },
+      "params": [
+        {
+          "name": "url",
+          "type": "text",
+          "max": 2048,
+          "required": true,
+          "help": "The web address to open."
+        }
+      ],
+      "risk": "changes",
+      "undo": {
+        "kind": "harmless"
+      },
+      "scope": {
+        "changes": [
+          "app",
+          "system:network"
+        ],
+        "app": "tacit.thyris"
+      },
+      "icon": "open_in_browser",
+      "run": {
+        "provider": "live",
+        "launch": "thyris.desktop"
+      }
+    },
+    {
+      "id": "tacit.thyris.search-web",
+      "version": 1,
+      "name": "Search the web",
+      "does": "Search for a topic in a new Thyris tab.",
+      "words": {
+        "en": [
+          "search web",
+          "look up",
+          "web search",
+          "find online"
+        ]
+      },
+      "params": [
+        {
+          "name": "query",
+          "type": "text",
+          "max": 500,
+          "required": true,
+          "help": "What to search for."
+        }
+      ],
+      "risk": "reads",
+      "undo": {
+        "kind": "nothing"
+      },
+      "scope": {
+        "reads": [
+          "app"
+        ],
+        "app": "tacit.thyris"
+      },
+      "icon": "travel_explore",
+      "run": {
+        "provider": "live",
+        "launch": "thyris.desktop"
+      }
+    },
+    {
+      "id": "tacit.thyris.list-tabs",
+      "version": 1,
+      "name": "List open tabs",
+      "does": "Read the titles and addresses of open tabs in Thyris.",
+      "words": {
+        "en": [
+          "tabs",
+          "open tabs",
+          "browser tabs",
+          "list tabs"
+        ]
+      },
+      "risk": "reads",
+      "undo": {
+        "kind": "nothing"
+      },
+      "scope": {
+        "reads": [
+          "app"
+        ],
+        "app": "tacit.thyris"
+      },
+      "icon": "tab",
+      "run": {
+        "provider": "live",
+        "launch": "thyris.desktop"
+      }
+    },
+    {
+      "id": "tacit.thyris.read-page",
+      "version": 1,
+      "name": "Read current page",
+      "does": "Read the visible text of the active web page in Thyris.",
+      "words": {
+        "en": [
+          "read page",
+          "page text",
+          "summarize page",
+          "active tab"
+        ]
+      },
+      "params": [
+        {
+          "name": "id",
+          "type": "text",
+          "max": 128,
+          "required": false,
+          "help": "Optional tab identifier to read instead of the active tab."
+        },
+        {
+          "name": "tab_id",
+          "type": "text",
+          "max": 128,
+          "required": false,
+          "help": "Optional tab identifier alias."
+        },
+        {
+          "name": "url",
+          "type": "text",
+          "max": 2048,
+          "required": false,
+          "help": "Optional page web address to match an open tab."
+        }
+      ],
+      "risk": "reads",
+      "undo": {
+        "kind": "nothing"
+      },
+      "scope": {
+        "reads": [
+          "app"
+        ],
+        "app": "tacit.thyris"
+      },
+      "icon": "article",
+      "run": {
+        "provider": "live",
+        "launch": "thyris.desktop"
+      }
+    },
+    {
+      "id": "tacit.thyris.snapshot",
+      "version": 1,
+      "name": "Inspect page elements",
+      "does": "List visible links, buttons, and inputs on a web page in Thyris.",
+      "words": {
+        "en": [
+          "snapshot",
+          "page elements",
+          "interactive elements",
+          "inspect page",
+          "page controls"
+        ]
+      },
+      "params": [
+        {
+          "name": "id",
+          "type": "text",
+          "max": 128,
+          "required": false,
+          "help": "Optional tab identifier to inspect instead of the active tab."
+        },
+        {
+          "name": "tab_id",
+          "type": "text",
+          "max": 128,
+          "required": false,
+          "help": "Optional tab identifier alias."
+        },
+        {
+          "name": "url",
+          "type": "text",
+          "max": 2048,
+          "required": false,
+          "help": "Optional page web address to match an open tab."
+        }
+      ],
+      "risk": "reads",
+      "undo": {
+        "kind": "nothing"
+      },
+      "scope": {
+        "reads": [
+          "app"
+        ],
+        "app": "tacit.thyris"
+      },
+      "icon": "pageview",
+      "run": {
+        "provider": "live",
+        "launch": "thyris.desktop"
+      }
+    },
+    {
+      "id": "tacit.thyris.scroll",
+      "version": 1,
+      "name": "Scroll web page",
+      "does": "Scroll the current web page in Thyris up, down, or to the top or bottom.",
+      "words": {
+        "en": [
+          "scroll page",
+          "scroll down",
+          "scroll up",
+          "page top",
+          "page bottom"
+        ]
+      },
+      "params": [
+        {
+          "name": "direction",
+          "type": "choice",
+          "required": false,
+          "default": "down",
+          "options": [
+            {
+              "value": "down",
+              "name": "Down"
+            },
+            {
+              "value": "up",
+              "name": "Up"
+            },
+            {
+              "value": "top",
+              "name": "Top"
+            },
+            {
+              "value": "bottom",
+              "name": "Bottom"
+            }
+          ],
+          "help": "Direction to scroll the page."
+        },
+        {
+          "name": "amount",
+          "type": "number",
+          "min": 1,
+          "max": 20000,
+          "step": 1,
+          "required": false,
+          "help": "Optional scroll distance in pixels."
+        },
+        {
+          "name": "id",
+          "type": "text",
+          "max": 128,
+          "required": false,
+          "help": "Optional tab identifier to scroll instead of the active tab."
+        },
+        {
+          "name": "tab_id",
+          "type": "text",
+          "max": 128,
+          "required": false,
+          "help": "Optional tab identifier alias."
+        },
+        {
+          "name": "url",
+          "type": "text",
+          "max": 2048,
+          "required": false,
+          "help": "Optional page web address to match an open tab."
+        }
+      ],
+      "risk": "reads",
+      "undo": {
+        "kind": "nothing"
+      },
+      "scope": {
+        "reads": [
+          "app"
+        ],
+        "app": "tacit.thyris"
+      },
+      "icon": "swap_vert",
+      "run": {
+        "provider": "live",
+        "launch": "thyris.desktop"
+      }
+    },
+    {
+      "id": "tacit.thyris.click",
+      "version": 1,
+      "name": "Click page element",
+      "does": "Click a visible link, button, or control on a web page in Thyris.",
+      "words": {
+        "en": [
+          "click element",
+          "click button",
+          "click link",
+          "press button"
+        ]
+      },
+      "params": [
+        {
+          "name": "ref",
+          "type": "number",
+          "min": 1,
+          "max": 1000,
+          "step": 1,
+          "required": false,
+          "help": "Element reference number from a page snapshot."
+        },
+        {
+          "name": "selector",
+          "type": "text",
+          "max": 512,
+          "required": false,
+          "help": "Optional CSS selector for the element to click."
+        },
+        {
+          "name": "text",
+          "type": "text",
+          "max": 256,
+          "required": false,
+          "help": "Optional visible text of the element to click."
+        },
+        {
+          "name": "id",
+          "type": "text",
+          "max": 128,
+          "required": false,
+          "help": "Optional tab identifier to click in instead of the active tab."
+        },
+        {
+          "name": "tab_id",
+          "type": "text",
+          "max": 128,
+          "required": false,
+          "help": "Optional tab identifier alias."
+        },
+        {
+          "name": "url",
+          "type": "text",
+          "max": 2048,
+          "required": false,
+          "help": "Optional page web address to match an open tab."
+        }
+      ],
+      "risk": "changes",
+      "undo": {
+        "kind": "harmless"
+      },
+      "scope": {
+        "changes": [
+          "app"
+        ],
+        "app": "tacit.thyris"
+      },
+      "icon": "ads_click",
+      "run": {
+        "provider": "live",
+        "launch": "thyris.desktop"
+      }
+    },
+    {
+      "id": "tacit.thyris.type",
+      "version": 1,
+      "name": "Type into page field",
+      "does": "Type text into a non-password input field on a web page in Thyris.",
+      "words": {
+        "en": [
+          "type text",
+          "fill input",
+          "enter text",
+          "fill field"
+        ]
+      },
+      "params": [
+        {
+          "name": "text",
+          "type": "text",
+          "max": 4000,
+          "required": true,
+          "help": "Text to type into the field."
+        },
+        {
+          "name": "ref",
+          "type": "number",
+          "min": 1,
+          "max": 1000,
+          "step": 1,
+          "required": false,
+          "help": "Element reference number from a page snapshot."
+        },
+        {
+          "name": "selector",
+          "type": "text",
+          "max": 512,
+          "required": false,
+          "help": "Optional CSS selector for the input field."
+        },
+        {
+          "name": "label",
+          "type": "text",
+          "max": 256,
+          "required": false,
+          "help": "Optional field label, placeholder, or accessible name."
+        },
+        {
+          "name": "submit",
+          "type": "bool",
+          "required": false,
+          "help": "Whether to press Enter and submit the form after typing."
+        },
+        {
+          "name": "id",
+          "type": "text",
+          "max": 128,
+          "required": false,
+          "help": "Optional tab identifier to type in instead of the active tab."
+        },
+        {
+          "name": "tab_id",
+          "type": "text",
+          "max": 128,
+          "required": false,
+          "help": "Optional tab identifier alias."
+        },
+        {
+          "name": "url",
+          "type": "text",
+          "max": 2048,
+          "required": false,
+          "help": "Optional page web address to match an open tab."
+        }
+      ],
+      "risk": "changes",
+      "undo": {
+        "kind": "harmless"
+      },
+      "scope": {
+        "changes": [
+          "app"
+        ],
+        "app": "tacit.thyris"
+      },
+      "icon": "keyboard",
+      "run": {
+        "provider": "live",
+        "launch": "thyris.desktop"
+      }
+    },
+    {
+      "id": "tacit.thyris.new-tab",
+      "version": 1,
+      "name": "New tab",
+      "does": "Open a blank tab in Thyris.",
+      "words": {
+        "en": [
+          "new tab",
+          "open tab"
+        ]
+      },
+      "risk": "changes",
+      "undo": {
+        "kind": "harmless"
+      },
+      "scope": {
+        "changes": [
+          "app"
+        ],
+        "app": "tacit.thyris"
+      },
+      "keys": "Ctrl+T",
+      "icon": "add_box",
+      "run": {
+        "provider": "live",
+        "launch": "thyris.desktop"
+      }
+    },
+    {
+      "id": "tacit.thyris.close-tab",
+      "version": 1,
+      "name": "Close current tab",
+      "does": "Close the active tab in Thyris. You can reopen it.",
+      "words": {
+        "en": [
+          "close tab",
+          "shut tab"
+        ]
+      },
+      "risk": "changes",
+      "undo": {
+        "kind": "inverse",
+        "action": "tacit.thyris.reopen-tab"
+      },
+      "scope": {
+        "changes": [
+          "app"
+        ],
+        "app": "tacit.thyris"
+      },
+      "available": {
+        "app": "tacit.thyris"
+      },
+      "keys": "Ctrl+W",
+      "icon": "tab_close",
+      "run": {
+        "provider": "live",
+        "launch": "thyris.desktop"
+      }
+    },
+    {
+      "id": "tacit.thyris.reopen-tab",
+      "version": 1,
+      "name": "Reopen closed tab",
+      "does": "Bring back the last tab you closed in Thyris.",
+      "words": {
+        "en": [
+          "reopen tab",
+          "undo close tab",
+          "restore tab"
+        ]
+      },
+      "risk": "changes",
+      "undo": {
+        "kind": "harmless"
+      },
+      "scope": {
+        "changes": [
+          "app"
+        ],
+        "app": "tacit.thyris"
+      },
+      "keys": "Ctrl+Shift+T",
+      "icon": "restore",
+      "run": {
+        "provider": "live",
+        "launch": "thyris.desktop"
+      }
+    },
+    {
+      "id": "tacit.thyris.bookmark-page",
+      "version": 1,
+      "name": "Bookmark page",
+      "does": "Save the current web page to your Thyris bookmarks.",
+      "words": {
+        "en": [
+          "bookmark",
+          "save page",
+          "favorite"
+        ]
+      },
+      "risk": "changes",
+      "undo": {
+        "kind": "token"
+      },
+      "scope": {
+        "changes": [
+          "app"
+        ],
+        "app": "tacit.thyris"
+      },
+      "available": {
+        "app": "tacit.thyris"
+      },
+      "keys": "Ctrl+D",
+      "icon": "bookmark_add",
+      "run": {
+        "provider": "live",
+        "launch": "thyris.desktop"
+      }
+    },
+    {
+      "id": "tacit.thyris.mute-tab",
+      "version": 1,
+      "name": "Mute or unmute tab",
+      "does": "Silence or restore sound on the current tab in Thyris.",
+      "words": {
+        "en": [
+          "mute tab",
+          "unmute tab",
+          "silence tab",
+          "tab sound"
+        ]
+      },
+      "risk": "changes",
+      "undo": {
+        "kind": "inverse",
+        "action": "tacit.thyris.mute-tab"
+      },
+      "scope": {
+        "changes": [
+          "app"
+        ],
+        "app": "tacit.thyris"
+      },
+      "available": {
+        "app": "tacit.thyris"
+      },
+      "icon": "volume_off",
+      "run": {
+        "provider": "live",
+        "launch": "thyris.desktop"
+      }
+    },
+    {
+      "id": "tacit.thyris.clear-history",
+      "version": 1,
+      "name": "Clear browsing history",
+      "does": "Remove saved browsing history from Thyris. It cannot be taken back.",
+      "words": {
+        "en": [
+          "clear history",
+          "delete history",
+          "erase browsing"
+        ]
+      },
+      "risk": "removes",
+      "undo": {
+        "kind": "cannot"
+      },
+      "scope": {
+        "changes": [
+          "app"
+        ],
+        "app": "tacit.thyris"
+      },
+      "icon": "delete_sweep",
+      "ask": "Cleared browsing history cannot be brought back.",
+      "run": {
+        "provider": "live",
+        "launch": "thyris.desktop"
+      }
+    },
+    {
+      "id": "tacit.thyris.submit-form",
+      "version": 1,
+      "name": "Submit a web form",
+      "does": "Send a drafted form on a web page. Needs your approval first.",
+      "words": {
+        "en": [
+          "submit form",
+          "send form",
+          "post online"
+        ]
+      },
+      "risk": "outside",
+      "undo": {
+        "kind": "cannot"
+      },
+      "scope": {
+        "changes": [
+          "app"
+        ],
+        "app": "tacit.thyris"
+      },
+      "available": {
+        "app": "tacit.thyris",
+        "online": true
+      },
+      "icon": "send",
+      "ask": "Submitting sends data outside this computer and cannot be undone.",
+      "run": {
+        "provider": "live",
+        "launch": "thyris.desktop"
+      }
+    },
+    {
+      "id": "tacit.thyris.focus-lens",
+      "version": 1,
+      "name": "Open page in Browser",
+      "does": "Open and focus this web tab directly in your browser without reloading.",
+      "words": {
+        "en": [
+          "open in browser",
+          "focus tab",
+          "switch to browser",
+          "show tab"
+        ]
+      },
+      "params": [
+        {
+          "name": "tab_id",
+          "type": "text",
+          "max": 128,
+          "required": false,
+          "help": "The open browser tab to focus."
+        },
+        {
+          "name": "session",
+          "type": "text",
+          "max": 8192,
+          "required": false,
+          "help": "Optional view session details to keep in sync."
+        },
+        {
+          "name": "url",
+          "type": "text",
+          "max": 2048,
+          "required": false,
+          "help": "Optional web address for the tab to open."
+        }
+      ],
+      "risk": "reads",
+      "undo": {
+        "kind": "nothing"
+      },
+      "scope": {
+        "reads": [
+          "app"
+        ],
+        "app": "tacit.thyris"
+      },
+      "icon": "open_in_new",
+      "run": {
+        "provider": "live",
+        "launch": "thyris.desktop"
+      }
+    }
+  ]
+}

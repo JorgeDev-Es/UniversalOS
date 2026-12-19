@@ -1,0 +1,8 @@
+module Tacit.Sand
+linktarget tacitsand
+optional plugin tacitsand
+classname Tacit_SandPlugin
+typeinfo tacitsand.qmltypes
+prefer :/qt/qml/Tacit/Sand/
+depends QtQuick
+

@@ -1,0 +1,30 @@
+#!/bin/bash
+# Uncommitted work, for the notch: for every git repo given, print
+#   <path>\t<changed files>\t<minutes since the OLDEST uncommitted change>
+# and nothing for clean repos or non-repos. "Oldest" is the point: work that has been sitting
+# uncommitted for an hour is the thing worth a glyph, not the file you saved a minute ago.
+set -u
+now=$(date +%s)
+seen=""
+for repo in "$@"; do
+	repo=${repo/#\~/$HOME}
+	[ -d "$repo" ] || continue
+	# the repo root, so a session in a subfolder and the configured root count once
+	repo=$(git -C "$repo" rev-parse --show-toplevel 2>/dev/null) || continue
+	case "$seen" in *"|$repo|"*) continue ;; esac
+	seen="$seen|$repo|"
+	count=0; oldest=$now; paths=()
+	while IFS= read -r -d '' entry; do
+		paths+=("${entry:3}")
+		# a rename or copy is followed by its old name, a field of its own with no status: not a file
+		case "${entry:0:2}" in *[RC]*) IFS= read -r -d '' _ ;; esac
+		count=$((count + 1))
+	done < <(timeout 20 git --no-optional-locks -C "$repo" status --porcelain -z --untracked-files=normal 2>/dev/null)
+	[ "$count" -gt 0 ] || continue
+	# one stat for all of them; a path that is gone just prints nothing
+	while read -r mt; do
+		[ "$mt" -lt "$oldest" ] && oldest=$mt
+	done < <(cd "$repo" && printf '%s\0' "${paths[@]}" | xargs -0 stat -c %Y -- 2>/dev/null)
+	printf '%s\t%d\t%d\n' "$repo" "$count" $(( (now - oldest) / 60 ))
+done
+exit 0

@@ -1,0 +1,326 @@
+{
+  "format": "1.1",
+  "app": "tacit.mail",
+  "name": "Mail",
+  "exe": [
+    "gramma-praxis-bridge",
+    "grammad",
+    "gramma"
+  ],
+  "schemes": [
+    "mail"
+  ],
+  "provider_caps": [
+    "entity_resolve",
+    "lens_query",
+    "invoke",
+    "focus_lens"
+  ],
+  "actions": [
+    {
+      "id": "tacit.mail.search",
+      "version": 1,
+      "name": "Search Mail",
+      "does": "Find emails matching a query or mailbox in Mail.",
+      "words": {
+        "en": [
+          "mail",
+          "email",
+          "search mail",
+          "find email",
+          "inbox",
+          "gramma",
+          "messages"
+        ]
+      },
+      "params": [
+        {
+          "name": "query",
+          "type": "text",
+          "max": 500,
+          "required": false,
+          "help": "Optional search terms to filter messages."
+        },
+        {
+          "name": "mailbox",
+          "type": "text",
+          "max": 128,
+          "required": false,
+          "help": "Optional mailbox name such as Inbox, Drafts, Sent, or Archive."
+        },
+        {
+          "name": "account_id",
+          "type": "text",
+          "max": 128,
+          "required": false,
+          "help": "Optional mail account identifier."
+        },
+        {
+          "name": "limit",
+          "type": "number",
+          "min": 1,
+          "max": 100,
+          "step": 1,
+          "default": 20,
+          "required": false,
+          "help": "Maximum number of messages to return."
+        },
+        {
+          "name": "offset",
+          "type": "number",
+          "min": 0,
+          "max": 10000,
+          "step": 1,
+          "required": false,
+          "help": "Optional pagination offset."
+        }
+      ],
+      "risk": "reads",
+      "undo": {
+        "kind": "nothing"
+      },
+      "scope": {
+        "reads": [
+          "app"
+        ],
+        "app": "tacit.mail"
+      },
+      "otp_excluded_during_lease": true,
+      "icon": "mail",
+      "run": {
+        "provider": "live"
+      }
+    },
+    {
+      "id": "tacit.mail.read",
+      "version": 1,
+      "name": "Read email",
+      "does": "Read the full contents and sender details of one email.",
+      "words": {
+        "en": [
+          "read email",
+          "open mail",
+          "view message",
+          "inspect email"
+        ]
+      },
+      "params": [
+        {
+          "name": "uri",
+          "type": "ref",
+          "schemes": [
+            "mail"
+          ],
+          "required": true,
+          "help": "The mail:// URI of the message to read."
+        }
+      ],
+      "risk": "reads",
+      "undo": {
+        "kind": "nothing"
+      },
+      "scope": {
+        "reads": [
+          "param:uri",
+          "app"
+        ],
+        "app": "tacit.mail"
+      },
+      "otp_excluded_during_lease": true,
+      "icon": "mark_email_read",
+      "run": {
+        "provider": "live"
+      }
+    },
+    {
+      "id": "tacit.mail.draft",
+      "version": 1,
+      "name": "Draft an email",
+      "does": "Save an email draft in Mail without sending it.",
+      "words": {
+        "en": [
+          "draft email",
+          "compose mail",
+          "write email",
+          "reply draft"
+        ]
+      },
+      "params": [
+        {
+          "name": "to",
+          "type": "text",
+          "max": 500,
+          "required": true,
+          "help": "Recipient email address or comma-separated list."
+        },
+        {
+          "name": "subject",
+          "type": "text",
+          "max": 300,
+          "required": true,
+          "help": "Subject line of the draft."
+        },
+        {
+          "name": "body",
+          "type": "text",
+          "max": 16000,
+          "required": true,
+          "help": "Plain text body of the draft."
+        },
+        {
+          "name": "thread_uri",
+          "type": "ref",
+          "schemes": [
+            "mail"
+          ],
+          "required": false,
+          "help": "Optional mail:// URI of the thread being replied to."
+        },
+        {
+          "name": "account_id",
+          "type": "text",
+          "max": 128,
+          "required": false,
+          "help": "Optional mail account identifier."
+        }
+      ],
+      "risk": "changes",
+      "undo": {
+        "kind": "token"
+      },
+      "scope": {
+        "changes": [
+          "app"
+        ],
+        "app": "tacit.mail"
+      },
+      "icon": "edit_note",
+      "run": {
+        "provider": "live"
+      }
+    },
+    {
+      "id": "tacit.mail.send",
+      "version": 1,
+      "name": "Send email",
+      "does": "Send a saved email draft after a 7-second outbox hold.",
+      "words": {
+        "en": [
+          "send email",
+          "send mail",
+          "deliver draft"
+        ]
+      },
+      "params": [
+        {
+          "name": "draft_id",
+          "type": "text",
+          "max": 128,
+          "required": true,
+          "help": "Identifier of the saved draft to send."
+        },
+        {
+          "name": "idempotency_key",
+          "type": "text",
+          "max": 128,
+          "required": false,
+          "help": "Optional client idempotency key for outbox submission."
+        }
+      ],
+      "concurrency": "rev",
+      "commit_hold_ms": 7000,
+      "risk": "outside",
+      "undo": {
+        "kind": "cannot"
+      },
+      "scope": {
+        "changes": [
+          "app"
+        ],
+        "app": "tacit.mail"
+      },
+      "ask": "Sending email leaves your computer and cannot be undone after 7 seconds.",
+      "icon": "send",
+      "run": {
+        "provider": "live"
+      }
+    },
+    {
+      "id": "tacit.mail.cancel-hold",
+      "version": 1,
+      "name": "Cancel queued email",
+      "does": "Stop a queued email during its outbox hold window before it leaves.",
+      "words": {
+        "en": [
+          "cancel send",
+          "undo send",
+          "stop email",
+          "cancel hold"
+        ]
+      },
+      "params": [
+        {
+          "name": "hold_token",
+          "type": "text",
+          "max": 128,
+          "required": true,
+          "help": "The outbox hold token returned when sending."
+        }
+      ],
+      "risk": "changes",
+      "undo": {
+        "kind": "harmless"
+      },
+      "scope": {
+        "changes": [
+          "app"
+        ],
+        "app": "tacit.mail"
+      },
+      "icon": "cancel_schedule_send",
+      "run": {
+        "provider": "live"
+      }
+    },
+    {
+      "id": "tacit.mail.archive",
+      "version": 1,
+      "name": "Archive email",
+      "does": "Move an email message out of the inbox into Archive.",
+      "words": {
+        "en": [
+          "archive email",
+          "archive mail",
+          "file message"
+        ]
+      },
+      "params": [
+        {
+          "name": "uri",
+          "type": "ref",
+          "schemes": [
+            "mail"
+          ],
+          "required": true,
+          "help": "The mail:// URI of the message to archive."
+        }
+      ],
+      "concurrency": "rev",
+      "risk": "changes",
+      "undo": {
+        "kind": "token"
+      },
+      "scope": {
+        "changes": [
+          "param:uri",
+          "app"
+        ],
+        "app": "tacit.mail"
+      },
+      "icon": "archive",
+      "run": {
+        "provider": "live"
+      }
+    }
+  ]
+}

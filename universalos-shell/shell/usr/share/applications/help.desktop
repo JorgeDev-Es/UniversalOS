@@ -1,0 +1,13 @@
+[Desktop Entry]
+Name=Help
+GenericName=Tacit Guide
+Comment=Offline plain-words guide to Tacit shortcuts, gestures, apps and troubleshooting
+Keywords=help;guide;manual;docs;shortcuts;tips;how;tacit;
+Exec=tacit-help
+Icon=help-browser
+Terminal=false
+Type=Application
+Categories=System;Documentation;
+StartupWMClass=help
+NoDisplay=false
+StartupNotify=false

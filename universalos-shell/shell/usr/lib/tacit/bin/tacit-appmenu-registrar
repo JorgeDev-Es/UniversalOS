@@ -1,0 +1,158 @@
+#!/usr/bin/env python3
+"""Lightweight session D-Bus com.canonical.AppMenu.Registrar for Tacit OS.
+
+Pairs with tacit-frame.so's Wayland org_kde_kwin_appmenu_manager global so Qt6/KF6
+and native-menu Electron apps export their menus over D-Bus instead of stacking an
+in-window menu bar, while tracking (sender, pid, service, object_path) cleanly.
+"""
+from __future__ import annotations
+
+import json
+import signal
+import sys
+from gi.repository import Gio, GLib
+
+BUS_NAME = "com.canonical.AppMenu.Registrar"
+OBJ_PATH = "/com/canonical/AppMenu/Registrar"
+
+INTROSPECTION_XML = """
+<node>
+  <interface name="com.canonical.AppMenu.Registrar">
+    <method name="RegisterWindow">
+      <arg name="windowId" type="u" direction="in"/>
+      <arg name="menuObjectPath" type="o" direction="in"/>
+    </method>
+    <method name="UnregisterWindow">
+      <arg name="windowId" type="u" direction="in"/>
+    </method>
+    <method name="GetMenuForWindow">
+      <arg name="windowId" type="u" direction="in"/>
+      <arg name="service" type="s" direction="out"/>
+      <arg name="menuObjectPath" type="o" direction="out"/>
+    </method>
+    <method name="GetMenus">
+      <arg name="menus" type="a(uso)" direction="out"/>
+    </method>
+    <method name="GetMenusJson">
+      <arg name="json" type="s" direction="out"/>
+    </method>
+    <signal name="WindowRegistered">
+      <arg name="windowId" type="u"/>
+      <arg name="service" type="s"/>
+      <arg name="menuObjectPath" type="o"/>
+    </signal>
+    <signal name="WindowUnregistered">
+      <arg name="windowId" type="u"/>
+    </signal>
+  </interface>
+</node>
+"""
+
+
+class AppMenuRegistrar:
+    def __init__(self, conn: Gio.DBusConnection) -> None:
+        self.conn = conn
+        self.windows: dict[int, tuple[str, str, int]] = {}  # wid -> (sender, path, pid)
+        self.reg_id = conn.register_object(
+            OBJ_PATH,
+            Gio.DBusNodeInfo.new_for_xml(INTROSPECTION_XML).interfaces[0],
+            self._on_method_call,
+            None,
+            None,
+        )
+        self.sub_id = conn.signal_subscribe(
+            "org.freedesktop.DBus",
+            "org.freedesktop.DBus",
+            "NameOwnerChanged",
+            "/org/freedesktop/DBus",
+            None,
+            Gio.DBusSignalFlags.NONE,
+            self._on_name_owner_changed,
+        )
+
+    def _pid_for_sender(self, sender: str) -> int:
+        try:
+            res = self.conn.call_sync(
+                "org.freedesktop.DBus",
+                "/org/freedesktop/DBus",
+                "org.freedesktop.DBus",
+                "GetConnectionUnixProcessID",
+                GLib.Variant("(s)", (sender,)),
+                GLib.VariantType("(u)"),
+                Gio.DBusCallFlags.NONE,
+                500,
+                None,
+            )
+            return int(res.unpack()[0])
+        except Exception:
+            return 0
+
+    def _on_name_owner_changed(self, _conn, _sender, _path, _iface, _sig, params) -> None:
+        name, old_owner, new_owner = params.unpack()
+        if old_owner and not new_owner:
+            gone = [wid for wid, (s, _, _) in self.windows.items() if s == old_owner or s == name]
+            for wid in gone:
+                self.windows.pop(wid, None)
+                self.conn.emit_signal(None, OBJ_PATH, BUS_NAME, "WindowUnregistered", GLib.Variant("(u)", (wid,)))
+
+    def _on_method_call(self, _conn, sender, _path, _iface, method, params, inv) -> None:
+        if method == "RegisterWindow":
+            wid, obj_path = params.unpack()
+            pid = self._pid_for_sender(sender)
+            self.windows[int(wid)] = (sender, str(obj_path), pid)
+            self.conn.emit_signal(None, OBJ_PATH, BUS_NAME, "WindowRegistered", GLib.Variant("(uso)", (int(wid), sender, str(obj_path))))
+            inv.return_value(None)
+        elif method == "UnregisterWindow":
+            (wid,) = params.unpack()
+            if self.windows.pop(int(wid), None) is not None:
+                self.conn.emit_signal(None, OBJ_PATH, BUS_NAME, "WindowUnregistered", GLib.Variant("(u)", (int(wid),)))
+            inv.return_value(None)
+        elif method == "GetMenuForWindow":
+            (wid,) = params.unpack()
+            entry = self.windows.get(int(wid))
+            if entry:
+                inv.return_value(GLib.Variant("(so)", (entry[0], entry[1])))
+            else:
+                inv.return_value(GLib.Variant("(so)", ("", "/")))
+        elif method == "GetMenus":
+            items = [(wid, s, p) for wid, (s, p, _) in self.windows.items()]
+            inv.return_value(GLib.Variant("(a(uso))", (items,)))
+        elif method == "GetMenusJson":
+            payload = [
+                {"windowId": wid, "service": s, "path": p, "pid": pid}
+                for wid, (s, p, pid) in self.windows.items()
+            ]
+            inv.return_value(GLib.Variant("(s)", (json.dumps(payload),)))
+        else:
+            inv.return_dbus_error("org.freedesktop.DBus.Error.UnknownMethod", f"Unknown method {method}")
+
+
+def main() -> int:
+    loop = GLib.MainLoop()
+    holder: dict[str, AppMenuRegistrar] = {}
+
+    def on_bus_acquired(conn: Gio.DBusConnection, _name: str) -> None:
+        holder["reg"] = AppMenuRegistrar(conn)
+
+    def on_name_lost(_conn: Gio.DBusConnection | None, _name: str) -> None:
+        loop.quit()
+
+    owner_id = Gio.bus_own_name(
+        Gio.BusType.SESSION,
+        BUS_NAME,
+        Gio.BusNameOwnerFlags.ALLOW_REPLACEMENT | Gio.BusNameOwnerFlags.REPLACE,
+        on_bus_acquired,
+        None,
+        on_name_lost,
+    )
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, lambda: (loop.quit(), False)[1])
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGINT, lambda: (loop.quit(), False)[1])
+    try:
+        loop.run()
+    finally:
+        Gio.bus_unown_name(owner_id)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

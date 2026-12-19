@@ -1,0 +1,28 @@
+module qs.modules.stratum
+singleton DS 1.0 StratumTokens.qml
+MaterialWindow 1.0 MaterialWindow.qml
+MaterialSurface 1.0 MaterialSurface.qml
+MediaSquircle 1.0 MediaSquircle.qml
+ScrollFadeArea 1.0 ScrollFadeArea.qml
+SearchInput 1.0 SearchInput.qml
+TButton 1.0 TButton.qml
+TFilterChip 1.0 TFilterChip.qml
+TEmptyState 1.0 TEmptyState.qml
+TConfirmBar 1.0 TConfirmBar.qml
+TFocusRing 1.0 TFocusRing.qml
+TGlyph 1.0 TGlyph.qml
+TRailRow 1.0 TRailRow.qml
+TSegmented 1.0 TSegmented.qml
+TSettingsGroup 1.0 TSettingsGroup.qml
+TSlider 1.0 TSlider.qml
+TSpecRow 1.0 TSpecRow.qml
+TStratumBanner 1.0 TStratumBanner.qml
+TSwitch 1.0 TSwitch.qml
+TText 1.0 TText.qml
+TTooltip 1.0 TTooltip.qml
+LocusChip 1.0 LocusChip.qml
+InlineTellPopover 1.0 InlineTellPopover.qml
+TEntityRow 1.0 TEntityRow.qml
+THoldAction 1.0 THoldAction.qml
+TDockedStage 1.0 TDockedStage.qml
+TOriginLeaseBar 1.0 TOriginLeaseBar.qml

@@ -1,0 +1,6 @@
+[Desktop Entry]
+# Tacit replaces this generic desktop utility with system plumbing; hidden from search, menus and MIME handlers
+Type=Application
+Name=Qt V4L2 test Utility
+Hidden=true
+NoDisplay=true
