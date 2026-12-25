@@ -1,0 +1,137 @@
+#!/usr/bin/env python3
+"""tacit-boot-ground: the person's boot pictures, made on every wallpaper change (switchwall.sh runs it).
+
+    tacit-boot-ground [--wallpaper FILE] [--state DIR]
+
+Into ${XDG_STATE_HOME:-~/.local/state}/tacit-boot:
+    lock-ground.png  the wallpaper filled to the panel, blurred, 40 % toward the dark surface colour; a bright
+                     wallpaper is calmed to OKLab lightness 0.40 so the end of the sunrise never floods a dark room.
+                     The lock's ground and the planet's surface.
+    sky.json         the atmosphere in the wallpaper's own hue (BootSky.qml reads it)
+    still.png        the boot sky's first frame: night, the limb low, nothing moving (tacit-ground.so hands it to
+                     Hyprland for its first frames)
+    ground.bgra      still.png as raw BGRA after an 8-byte w,h header (tacit-bootd needs no image decoder)
+    theme.conf       the splash's fallback colours
+One picture from the splash to the lock: the still is BootSky's first frame computed the same way (shaders/bootsky.frag),
+without grain, so the splash, the compositor and the lock show the same pixels until the lock starts to move.
+Every file is written beside the old one and renamed into place: a reader sees the whole old file or the whole new one.
+"""
+import glob, json, os, struct, sys
+import numpy as np
+from PIL import Image
+
+HOME = os.path.expanduser("~")
+
+def panel_size():
+    """the panel's own mode: a still of the wrong size is a cropped picture at boot"""
+    for m in sorted(glob.glob("/sys/class/drm/*-eDP-*/modes") + glob.glob("/sys/class/drm/*-DSI-*/modes")):
+        try:
+            first = open(m).readline().strip()
+            w, h = (int(v) for v in first.split("x"))
+            return w, h
+        except (OSError, ValueError):
+            continue
+    return 1920, 1080
+
+# ---- colour: sRGB, linear, OKLab
+def to_lin(c): return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+def to_srgb(c): c = np.clip(c, 0, 1); return np.where(c <= 0.0031308, c * 12.92, 1.055 * c ** (1 / 2.4) - 0.055)
+M1 = np.array([[0.4122214708, 0.5363325363, 0.0514459929], [0.2119034982, 0.6806995451, 0.1073969566],
+               [0.0883024619, 0.2817188376, 0.6299787005]])
+M2 = np.array([[0.2104542553, 0.7936177850, -0.0040720468], [1.9779984951, -2.4285922050, 0.4505937099],
+               [0.0259040371, 0.7827717662, -0.8086757660]])
+def oklab(rgb): return np.cbrt(to_lin(rgb) @ M1.T) @ M2.T
+def from_oklab(lab): return to_srgb((lab @ np.linalg.inv(M2).T) ** 3 @ np.linalg.inv(M1).T)
+def lch(L, C, h): return from_oklab(np.array([L, C * np.cos(h), C * np.sin(h)]))
+def hexs(rgb): return "#" + "".join(f"{int(round(float(v) * 255)):02x}" for v in np.clip(rgb, 0, 1))
+def unhex(h): return np.array([int(h[i:i + 2], 16) for i in (1, 3, 5)], np.float64) / 255
+
+def blur(a, sigma):
+    """a gaussian as three box passes, in float (a blurred 8-bit picture bands)"""
+    r = max(1, int(round(np.sqrt(12 * sigma * sigma / 3 + 1) / 2)))
+    for _ in range(3):
+        for ax in (0, 1):
+            p = np.concatenate([np.repeat(np.take(a, [0], ax), r + 1, ax), a, np.repeat(np.take(a, [-1], ax), r, ax)], ax)
+            c = np.cumsum(p, ax)
+            a = (np.take(c, range(2 * r + 1, c.shape[ax]), ax) - np.take(c, range(0, c.shape[ax] - 2 * r - 1), ax)) / (2 * r + 1)
+    return a
+
+def dither8(srgb, seed):
+    """0..1 -> 8 bit with a one-step triangular dither: smooth dark gradients never band"""
+    g = np.random.default_rng(seed)
+    n = g.random(srgb.shape[:2] + (1,)) + g.random(srgb.shape[:2] + (1,)) - 1
+    return np.clip(np.round(srgb * 255 + n), 0, 255).astype(np.uint8)
+
+# ---- the sky's first frame (shaders/bootsky.frag at t = 0: limb at 0.95 of the height, no sun, no day, no film)
+HAIR, CORE, NIGHT = np.array([1.0, 0.905, 0.787]), np.array([1.0, 0.877, 0.716]), 0.035   # as in bootsky.frag
+def still(ground_srgb, pal, W, H):
+    top, R = 0.95 * H, 1.1 * W
+    y, x = np.mgrid[0:H, 0:W].astype(np.float64) + 0.5        # pixel centres, as the shader samples
+    d = (np.hypot(x - W / 2, y - (top + R)) - R)[..., None] / (H / 1080)
+    inn = np.maximum(-d, 0)
+    glow = np.zeros((H, W, 3))
+    for col, k, w in pal["glow"]:
+        layer = np.where(d >= 0, np.exp(-np.maximum(d, 0) / w), 0.5 * np.exp(-inn / (0.5 * w)))
+        glow += (unhex(col) ** 2.2) * k * layer
+    glow += HAIR * 1.4 * np.exp(-np.abs(d) / 1.1)
+    body = ground_srgb ** 2.2 * NIGHT
+    cover = np.clip(0.5 - d * (H / 1080), 0, 1)
+    img = (unhex(pal["sky"]) ** 2.2) * (1 - cover) + body * cover + glow
+    k = 0.55; over = np.maximum(img - k, 0)
+    img = np.where(img < k, img, k + (1 - k) * over / (over + (1 - k)))
+    return np.clip(img, 0, 1) ** (1 / 2.2)
+
+def put(path, data, mode="wb"):
+    tmp = os.path.join(os.path.dirname(path), "." + os.path.basename(path) + ".new")
+    with open(tmp, mode) as f: f.write(data)
+    os.chmod(tmp, 0o644); os.replace(tmp, path)
+
+def main():
+    args = sys.argv[1:]
+    opt = lambda k: args[args.index(k) + 1] if k in args else None
+    state = opt("--state") or os.path.join(os.environ.get("XDG_STATE_HOME") or HOME + "/.local/state", "tacit-boot")
+    wall = opt("--wallpaper")
+    if not wall:
+        conf = json.load(open(HOME + "/.config/illogical-impulse/config.json"))
+        wall = conf["background"]["wallpaperPath"]
+    os.makedirs(state, exist_ok=True)
+    W, H = panel_size()
+
+    im = Image.open(wall); im.seek(0); im = im.convert("RGB")          # [0]: an animated wallpaper's first frame
+    s = max(W / im.width, H / im.height)
+    im = im.resize((round(im.width * s), round(im.height * s)), Image.LANCZOS)
+    im = im.crop(((im.width - W) // 2, (im.height - H) // 2, (im.width - W) // 2 + W, (im.height - H) // 2 + H))
+    a = np.asarray(im, np.float64) / 255
+
+    # the world's hue: chroma-weighted, lit pixels count more
+    small = np.asarray(im.resize((96, 54), Image.LANCZOS), np.float64).reshape(-1, 3) / 255
+    labs = oklab(small); C = np.hypot(labs[:, 1], labs[:, 2]); w = C * (0.3 + labs[:, 0])
+    am, bm = (labs[:, 1] * w).sum() / max(w.sum(), 1e-9), (labs[:, 2] * w).sum() / max(w.sum(), 1e-9)
+    h = np.arctan2(bm, am); chroma = min(np.hypot(am, bm) * 1.4, 0.12)
+    # the shell's own surface colour when it has one (dark only), else a quiet dark in the same hue
+    try:
+        surface = unhex(json.load(open(HOME + "/.local/state/quickshell/user/generated/colors.json"))["surface"])
+    except (OSError, ValueError, KeyError):
+        surface = lch(0.17, min(chroma * 0.35, 0.025), h)
+
+    g = blur(a, 16 * H / 1080) * 0.6 + surface * 0.4
+    Lmean = oklab(g.reshape(-1, 3))[:, 0].mean()
+    if Lmean > 0.40: g = to_srgb(to_lin(g) * (0.40 / Lmean) ** 3)
+    ground8 = dither8(g, 1)
+    Image.fromarray(ground8).save(state + "/.lock-ground.png.new", "PNG"); os.replace(state + "/.lock-ground.png.new", state + "/lock-ground.png")
+
+    pal = {"glow": [["#ffe2bf", 2.6, 5.0], [hexs(lch(0.86, chroma * 0.6, h)), 1.1, 24.0],
+                    [hexs(lch(0.68, chroma, h)), 0.32, 100.0], [hexs(lch(0.45, chroma * 0.8, h)), 0.10, 380.0]],
+           "sky": hexs(lch(0.13, min(chroma * 0.15, 0.012), h))}
+    put(state + "/sky.json", json.dumps(pal).encode())
+
+    # the still reads the ground as the lock will: the 8-bit file just written
+    st8 = dither8(still(ground8.astype(np.float64) / 255, pal, W, H), 2)
+    Image.fromarray(st8).save(state + "/.still.png.new", "PNG"); os.replace(state + "/.still.png.new", state + "/still.png")
+    bgra = np.concatenate([st8[..., ::-1], np.full((H, W, 1), 255, np.uint8)], 2)
+    put(state + "/ground.bgra", struct.pack("<II", W, H) + bgra.tobytes())
+    put(state + "/theme.conf", f"background={pal['sky']}\naccent={pal['glow'][1][0]}\n".encode())
+    print(f"{state}: lock-ground.png, sky.json, still.png, ground.bgra, theme.conf {W}x{H} from {wall}")
+
+if __name__ == "__main__":
+    main()

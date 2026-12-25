@@ -1,0 +1,21 @@
+#!/bin/sh
+# tacit-dusk: lets the shell play the dusk at every shut down and restart, however it was asked for (the menu, the
+# power key, a terminal). It holds a logind delay lock; when logind announces the shut down it tells the shell
+# (`dusk play`, Dusk.qml) and keeps the lock for the dusk's 3.9 s - logind waits up to InhibitDelayMaxSec, 5 s by
+# default - then lets go. A shell that does not answer (still loading, or no pictures yet) lets go at once.
+# The shell is found when the shut down comes: the package's folder (TACIT_SHELL, which the session hands the user
+# manager, perhaps after this started), else a shell run as the config "tacit" (~/.config/quickshell/tacit). It asked
+# for the config "end4-pC", the shell's name until 2026-10-14, which no installed computer has: the dusk never played.
+exec systemd-inhibit --what=shutdown --mode=delay --who=Tacit --why="The dusk before the screen goes dark" \
+	sh -c '
+	# One signal, then out: a listener left running (gdbus monitor in a pipe) kept the lock until logind gave up after 5 s, on
+	# every shut down. A cancelled shut down (false) goes on waiting.
+	until [ "$(busctl --system wait org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager \
+		PrepareForShutdown 2>/dev/null)" = "b true" ]; do sleep 0.2; done
+	shell=${TACIT_SHELL:-$(systemctl --user show-environment 2>/dev/null | sed -n "s/^TACIT_SHELL=//p")}
+	# `qs ipc` finds no shell without WAYLAND_DISPLAY, which the session hands the user manager a second late (execs.lua)
+	[ -n "${WAYLAND_DISPLAY:-}" ] || export WAYLAND_DISPLAY=$(systemctl --user show-environment 2>/dev/null | sed -n "s/^WAYLAND_DISPLAY=//p")
+	if [ -n "$shell" ]; then answer=$(timeout 1 qs -p "$shell" ipc call dusk play 2>/dev/null)
+	else answer=$(timeout 1 qs -c "${TACIT_SHELL_CONFIG:-tacit}" ipc call dusk play 2>/dev/null); fi
+	[ "$answer" = playing ] && sleep 3.9
+	exit 0'
