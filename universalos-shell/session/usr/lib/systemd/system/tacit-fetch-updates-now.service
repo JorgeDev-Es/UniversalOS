@@ -1,0 +1,15 @@
+[Unit]
+Description=Tacit: download the waiting updates now, as asked in Settings (never installs them)
+# the same work as tacit-fetch-updates.service at full speed: that one runs at the lowest priority in the background,
+# and a check asked for took minutes with nothing to show (Discord, 2026-10-20). While that one runs, this one stops it
+# (tacit-fetch-updates, "now") and goes on at full speed from what it had downloaded. No network-online.target: on installs that kept the live
+# image's systemd-networkd, its wait-online waits for links it does not manage and gave up only after two minutes, while
+# NetworkManager had the computer online all along (VM, 2026-10-20); offline, pacman fails at once and Settings says so.
+# The live image is refused by the script itself (a skipped unit reads as a good check)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/tacit/tacit-fetch-updates now
+# stopped by a restart or a shutdown halfway: pacman lets go of its lock on SIGINT, not on SIGTERM, and the lock it left
+# made the install at the next start refuse to run and every later download skip (Discord, 2026-10-20)
+KillSignal=SIGINT

@@ -1,0 +1,11 @@
+[Unit]
+Description=universalos dusk at shut down and restart
+PartOf=universalos-session.target
+After=universalos-session.target
+
+[Service]
+ExecStart=/usr/lib/universalos/universalos-dusk
+Restart=on-failure
+
+[Install]
+WantedBy=universalos.target

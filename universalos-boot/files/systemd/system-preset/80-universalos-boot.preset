@@ -1,0 +1,3 @@
+enable universalos-bootd.service
+enable universalos-bootd-release.service
+enable universalos-shutdown.service

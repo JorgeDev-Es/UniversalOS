@@ -1,0 +1,401 @@
+#!/bin/bash
+# tacit-update now|cancel|tonight|cancel-tonight|night|install|pre|post: Tacit's updates, installed while the computer restarts (systemd's
+# offline updates, systemd.offline-updates(7)). tacit-fetch-updates has already downloaded them.
+#   now      the next start installs them (the notch's or Settings' Restart, through tacit-update@now.service); not on
+#            a battery under 20 % that is not charging
+#   cancel   takes the link of now away again when the restart was refused (the shell runs as the user, / is root's)
+#   tonight  at 03:00, left on, on the charger, with the screen locked, Caffeine off and no agent mid-turn
+#            (tacit-update-night.timer wakes the computer for it, never on battery)
+#   cancel-tonight  Settings' Cancel beside it: the timer off, and nothing left of the choice
+#   night    what that timer runs; any of those not so: the next night, and /var/lib/tacit/night says why. Nothing
+#            waiting any more ends Tonight.
+#   install  what the start runs before anything else (tacit-system-update.service); then it restarts
+#   pre/post the sleep hook (/usr/lib/systemd/system-sleep/tacit-update links here): asleep on battery, the timer waits
+# How it went is /var/lib/tacit/update-result, which the shell says once in the notch.
+set -u
+state=/var/lib/tacit
+mkdir -p "$state"
+MIN_FREE_MB="${TACIT_UPDATE_MIN_FREE_MB:-512}"
+
+# free space in MiB: minimum across root filesystem and $state (protects separate /var mounts too; Gap #10)
+free_mb() {
+	local root_dir="${TACIT_UPDATE_ROOT:-/}"
+	local r_mb s_mb
+	r_mb=$(df -Pm "$root_dir" 2>/dev/null | awk 'NR==2 {print $4}')
+	s_mb=$(df -Pm "$state" 2>/dev/null | awk 'NR==2 {print $4}')
+	if [[ $r_mb =~ ^[0-9]+$ ]] && [[ $s_mb =~ ^[0-9]+$ ]]; then
+		[ "$s_mb" -lt "$r_mb" ] && echo "$s_mb" || echo "$r_mb"
+	elif [[ $r_mb =~ ^[0-9]+$ ]]; then
+		echo "$r_mb"
+	elif [[ $s_mb =~ ^[0-9]+$ ]]; then
+		echo "$s_mb"
+	fi
+}
+
+enough_space() {
+	local avail
+	avail=$(free_mb)
+	[[ $avail =~ ^[0-9]+$ ]] || return 0
+	[ "$avail" -ge "$MIN_FREE_MB" ]
+}
+
+# Keep only the newest pre-update btrfs snapshots so small disks never fill up (never deletes the one just created)
+prune_snapshots() {
+	local snap_base="$1" keep="${TACIT_SNAPSHOT_KEEP:-3}" protect="${2:-}"
+	local list old
+	list=$(ls -1dr "$snap_base"/pre-update-* 2>/dev/null || true)
+	[ -n "$list" ] || return 0
+	while IFS= read -r old; do
+		[ -n "$old" ] || continue
+		[ -n "$protect" ] && [ "$old" = "$protect" ] && continue
+		btrfs subvolume delete "$old" >> "$state/update.log" 2>&1 || rm -rf "$old" 2>/dev/null || true
+	done < <(printf '%s\n' "$list" | tail -n +$((keep + 1)))
+}
+
+# Pre-update restore point metadata + optional read-only btrfs snapshot.
+# Degrades gracefully on ext4 or if btrfs snapshot fails — never blocks an update.
+record_restore_point() {
+	local before_pkgs="$1"
+	local root_dir="${TACIT_UPDATE_ROOT:-/}"
+	local now fs_type snap_base snap_path="" snap_type="metadata-only" snap_ok="false" prev_ver
+	now=$(date +%s)
+	prev_ver=$(printf '%s\n' "$before_pkgs" | awk '$1 == "tacit" {print $2; exit}')
+	fs_type=$(findmnt -no FSTYPE "$root_dir" 2>/dev/null || stat -f -c %T "$root_dir" 2>/dev/null || echo "unknown")
+	if [ "$fs_type" = "btrfs" ] && command -v btrfs >/dev/null 2>&1; then
+		snap_base="${TACIT_SNAPSHOT_DIR:-$state/snapshots}"
+		mkdir -p "$snap_base" 2>/dev/null
+		snap_path="$snap_base/pre-update-$(date -u -d "@$now" +%Y%m%d-%H%M%S 2>/dev/null || date -u +%Y%m%d-%H%M%S)"
+		if btrfs subvolume snapshot -r "$root_dir" "$snap_path" >> "$state/update.log" 2>&1; then
+			snap_type="btrfs"
+			snap_ok="true"
+			prune_snapshots "$snap_base" "$snap_path" || true
+		else
+			snap_path=""
+			snap_type="btrfs-skipped"
+			snap_ok="false"
+		fi
+	fi
+	rm -f "$state/restore-point.json.new"
+	if command -v python3 >/dev/null 2>&1; then
+		printf '%s\n' "$before_pkgs" | python3 -I -c '
+import json, sys
+at, ver, fs_type, snap_type, snap_path, snap_ok, out_path = sys.argv[1:8]
+pkgs = [l.strip() for l in sys.stdin if l.strip()]
+rec = {
+    "at": int(at),
+    "version": ver,
+    "fsType": fs_type,
+    "snapshotType": snap_type,
+    "snapshot": snap_path,
+    "snapshotOk": snap_ok == "true",
+    "packageCount": len(pkgs),
+    "packages": pkgs,
+}
+with open(out_path, "w", encoding="utf-8") as f:
+    json.dump(rec, f)
+    f.write("\n")
+' "$now" "$prev_ver" "$fs_type" "$snap_type" "$snap_path" "$snap_ok" "$state/restore-point.json.new" 2>/dev/null || rm -f "$state/restore-point.json.new"
+	fi
+	if [ ! -s "$state/restore-point.json.new" ]; then
+		local count
+		count=$(printf '%s\n' "$before_pkgs" | awk 'NF{c++} END{print c+0}')
+		printf '{"at": %s, "version": "%s", "fsType": "%s", "snapshotType": "%s", "snapshot": "%s", "snapshotOk": %s, "packageCount": %s, "packages": []}\n' \
+			"$now" "$prev_ver" "$fs_type" "$snap_type" "$snap_path" "$snap_ok" "$count" > "$state/restore-point.json.new" 2>/dev/null || rm -f "$state/restore-point.json.new"
+	fi
+	if [ -s "$state/restore-point.json.new" ]; then
+		chmod 644 "$state/restore-point.json.new"
+		mv "$state/restore-point.json.new" "$state/restore-point.json"
+		if [ "$snap_ok" = "true" ]; then
+			local rb_bin="${TACIT_ROLLBACK_BIN:-}"
+			if [ -z "$rb_bin" ]; then
+				local self_dir
+				self_dir=$(dirname "$0")
+				if [ -x "$self_dir/tacit-rollback" ]; then
+					rb_bin="$self_dir/tacit-rollback"
+				elif [ -x /usr/lib/tacit/tacit-rollback ]; then
+					rb_bin=/usr/lib/tacit/tacit-rollback
+				elif command -v tacit-rollback >/dev/null 2>&1; then
+					rb_bin=$(command -v tacit-rollback)
+				fi
+			fi
+			if [ -n "$rb_bin" ] && [ -x "$rb_bin" ]; then
+				"$rb_bin" write-boot-entry --state-dir "$state" --boot-dir "${TACIT_BOOT_DIR:-/boot}" >> "$state/update.log" 2>&1 || true
+			fi
+		fi
+	else
+		rm -f "$state/restore-point.json.new"
+	fi
+}
+
+write_update_result() {
+	local now="$1" ok="$2" untouched="$3" ver="$4" cause="$5" before_pkgs="$6" after_pkgs="$7" free_val="${8:-}" req_val="${9:-}"
+	rm -f "$state/update-result.new"
+	if command -v python3 >/dev/null 2>&1; then
+		python3 -I -c '
+import json, sys
+now, ok, untouched, ver, cause, free_v, req_v, out_path, b_file, a_file = sys.argv[1:11]
+def parse(p):
+    out = {}
+    with open(p, encoding="utf-8") as f:
+        for line in f:
+            parts = line.strip().split()
+            if len(parts) >= 2:
+                out[parts[0]] = parts[1]
+    return out
+before = parse(b_file)
+after = parse(a_file)
+changed = []
+for name in sorted(set(before) | set(after)):
+    b, a = before.get(name), after.get(name)
+    if b != a:
+        if b and a:
+            changed.append(f"{name} {b} -> {a}")
+        elif a:
+            changed.append(f"{name} +{a}")
+        else:
+            changed.append(f"{name} -{b}")
+rec = {
+    "at": int(now),
+    "ok": ok == "true",
+    "untouched": untouched == "true",
+    "version": ver,
+    "changedCount": len(changed),
+    "changed": changed,
+}
+if cause:
+    rec["cause"] = cause
+if free_v.isdigit():
+    rec["freeMB"] = int(free_v)
+if req_v.isdigit():
+    rec["requiredMB"] = int(req_v)
+with open(out_path, "w", encoding="utf-8") as f:
+    json.dump(rec, f)
+    f.write("\n")
+' "$now" "$ok" "$untouched" "$ver" "$cause" "$free_val" "$req_val" "$state/update-result.new" "$before_pkgs" "$after_pkgs" 2>/dev/null || rm -f "$state/update-result.new"
+	fi
+	if [ ! -s "$state/update-result.new" ]; then
+		local cause_json=""
+		[ -n "$cause" ] && cause_json=", \"cause\": \"$cause\""
+		printf '{"at": %s, "ok": %s, "untouched": %s, "version": "%s"%s}\n' \
+			"$now" "$ok" "$untouched" "$ver" "$cause_json" > "$state/update-result.new" 2>/dev/null || rm -f "$state/update-result.new"
+	fi
+	if [ -s "$state/update-result.new" ]; then
+		chmod 644 "$state/update-result.new"
+		mv "$state/update-result.new" "$state/update-result"
+	else
+		rm -f "$state/update-result.new"
+	fi
+}
+
+# on the charger, or a computer without a battery (always is)
+charger() {
+	local d mains=0 battery=0
+	for d in /sys/class/power_supply/*; do
+		# a wireless mouse's battery is not the computer's
+		[ "$(cat "$d/scope" 2>/dev/null)" = Device ] && continue
+		case "$(cat "$d/type" 2>/dev/null)" in
+			Mains|USB|USB_C|USB_PD*) [ "$(cat "$d/online" 2>/dev/null)" = 1 ] && mains=1 ;;
+			Battery) battery=1 ;;
+		esac
+	done
+	[ "$mains" = 1 ] || [ "$battery" = 0 ]
+}
+
+# the computer's battery in %, all its batteries together, each counted by the energy it holds when full (their mean where
+# one does not say); nothing without one. The lowest alone refused a ThinkPad, which runs its second battery down first,
+# at 10 % with half its charge left
+level() {
+	local d c f n=0 sum=0 wsum=0 full=0 weighed=1
+	for d in /sys/class/power_supply/*; do
+		[ "$(cat "$d/scope" 2>/dev/null)" = Device ] && continue
+		[ "$(cat "$d/type" 2>/dev/null)" = Battery ] || continue
+		c=$(cat "$d/capacity" 2>/dev/null)
+		[[ $c =~ ^[0-9]+$ ]] || continue
+		n=$((n + 1)) sum=$((sum + c))
+		f=$(cat "$d/energy_full" 2>/dev/null)
+		if [[ $f =~ ^[1-9][0-9]*$ ]]; then wsum=$((wsum + c * f)) full=$((full + f)); else weighed=0; fi
+	done
+	[ "$n" = 0 ] && return
+	if [ "$weighed" = 1 ]; then echo $(((wsum + full / 2) / full)); else echo $(((sum + n / 2) / n)); fi
+}
+
+# an agent-host session mid-turn (working, or waiting on a permission), from the hello the host sends every client on
+# connect: what Restart and the session screen warn of (SessionWarnings.qml). No host, or no answer in 3 s, is none.
+agent_working() {
+	[ -S "$1" ] || return 1
+	python3 -I -c '
+import json, socket, sys
+s = socket.socket(socket.AF_UNIX); s.settimeout(3); s.connect(sys.argv[1])
+hello = json.loads(s.makefile(encoding="utf-8").readline())
+sys.exit(0 if any(x.get("state") in ("working", "waiting") for x in hello.get("sessions", [])) else 1)' "$1" 2>/dev/null
+}
+
+# What became of a night, for the shell to say: "" once it goes ahead, else why it did not install. Skipped, the unit
+# ended as a success with no record, and Settings went on saying Tonight as if it would happen.
+said() {
+	printf '{"at": %s, "skipped": "%s"}\n' "$(date +%s)" "$1" > "$state/night.new"
+	chmod 644 "$state/night.new"
+	mv "$state/night.new" "$state/night"
+}
+skip() {
+	said "$1"
+	exit 0
+}
+
+# Before a restart that installs: a download still running is stopped (cleanly: KillSignal=SIGINT), a lock left by one
+# stopped another way is cleared, and what the install needs is downloaded now, while the computer is online. The install
+# at the start has no network: a Restart pressed during a download killed it, and the install found pacman's lock and
+# the files missing (Discord, 2026-10-20).
+ready() {
+	systemctl stop tacit-fetch-updates.service tacit-fetch-updates-now.service 2>/dev/null
+	# held is asked of the lock file (libalpm keeps it open), not of the name: a pacman -Qu lookup is not a download
+	if [ -e /var/lib/pacman/db.lck ] && [ -z "$(find /proc/[0-9]*/fd -lname /var/lib/pacman/db.lck -print -quit 2>/dev/null)" ]; then
+		rm -f /var/lib/pacman/db.lck
+	fi
+	# in English whatever the system's language: the shell reads what stopped it from this (Updates.qml's failureCause)
+	LC_ALL=C pacman -Suw --noconfirm --noprogressbar > "$state/download.log" 2>&1
+}
+
+case "${1:-}" in
+now)
+	# under 20 % and not plugged in the install at the start could outlast the battery and stop half done: refused, with
+	# the level for the shell to say (Updates.qml). The session screen's Restart then restarts without installing.
+	b=$(level)
+	if ! charger && [ -n "$b" ] && [ "$b" -lt 20 ]; then
+		echo "tacit: battery $b" > "$state/download.log"
+		exit 1
+	fi
+	# refuse cleanly if the root filesystem does not have safe headroom for extraction/initramfs
+	if ! enough_space; then
+		avail=$(free_mb)
+		echo "tacit: disk full ${avail:-0} ${MIN_FREE_MB}" > "$state/download.log"
+		exit 1
+	fi
+	# a download that failed restarts nothing: the install at the start has no network and would fail
+	ready || exit 1
+	# Restart now replaces Tonight: the enabled timer would fire again at the next 03:00
+	systemctl disable --now tacit-update-night.timer 2>/dev/null
+	ln -sfn /var/cache/pacman/pkg /system-update
+	;;
+cancel)
+	rm -f /system-update
+	;;
+tonight)
+	# enabled, not only started: a restart before three o'clock keeps Tonight
+	systemctl enable --now tacit-update-night.timer || exit 1
+	# when it was chosen: a night that came after with no word from it was a night the computer was off
+	touch "$state/tonight"
+	;;
+cancel-tonight)
+	systemctl disable --now tacit-update-night.timer || exit 1
+	# and a sleep on battery under way does not start it again on waking (post)
+	rm -f "$state/tonight" /run/tacit-update-held
+	;;
+night)
+	# nothing waiting any more (put in meanwhile by Apps' "Update everything" or pacman in a terminal), counted as the
+	# shell counts it, without what IgnorePkg holds: no restart, and Tonight is over. The night restarted into an empty
+	# install, which restarted again, closing every app for nothing. In English, as the shell reads it: the unit has the
+	# system's language, and " [ignored]" is " [Ignoriert]" in German
+	if ! LC_ALL=C pacman -Qu 2>/dev/null | grep -v ' \[ignored\]$' | grep -q ' -> '; then
+		systemctl disable --now tacit-update-night.timer
+		exit 0
+	fi
+	# three o'clock, not later: a timer that came due while the computer slept fires as it wakes, with the person at the
+	# lock screen. A night missed is never made up as the computer starts or wakes; the next one comes.
+	now=$(date +%s)
+	hm=$(date -d "@$now" +%-H%M)
+	[ "$hm" -ge 300 ] && [ "$hm" -lt 330 ] || skip asleep
+	charger || skip battery
+	# someone at the computer at three in the morning keeps their work: only a locked screen restarts
+	for s in $(loginctl list-sessions --no-legend | awk '{print $1}'); do
+		# the sign-in screen is an unlocked graphical session too, with nobody at it
+		[ "$(loginctl show-session "$s" -p Class --value)" = greeter ] && continue
+		[ "$(loginctl show-session "$s" -p Active --value)" = yes ] && [ "$(loginctl show-session "$s" -p Type --value)" = wayland ] || continue
+		uid=$(loginctl show-session "$s" -p User --value)
+		run=$(loginctl show-user "$uid" -p RuntimePath --value)
+		# Caffeine on (the shell's mark, Idle.qml) is someone keeping the screen awake, locked or not
+		[ -e "$run/tacit-caffeine" ] && skip caffeine
+		# Tacit's lock tells logind; the boot lock and hyprlock, its fallback, do not
+		[ "$(loginctl show-session "$s" -p LockedHint --value)" = yes ] || pgrep -U "$uid" -f 'bootlock[.]qml' >/dev/null \
+			|| pgrep -U "$uid" -x hyprlock >/dev/null || skip unlocked
+		# a Praxis turn left running behind the lock is work going on: the restart cut it off half done
+		agent_working "$run/agent-host.sock" && skip agent
+	done
+	enough_space || skip disk_full
+	said ""
+	# the timer is stopped only once the download is here: offline at three, the next night tries again (it was stopped
+	# first, and Tonight was lost without a word)
+	ready || { said download; exit 1; }
+	systemctl disable --now tacit-update-night.timer
+	ln -sfn /var/cache/pacman/pkg /system-update
+	systemctl reboot
+	;;
+install)
+	# taken away first: an install that fails can never run again at every start
+	rm -f /system-update
+	# nothing else runs at this point of the start: a lock is one a stopped pacman left behind
+	rm -f /var/lib/pacman/db.lck
+	before_file="$state/.before-pkgs"
+	after_file="$state/.after-pkgs"
+	pacman -Q > "$before_file" 2>/dev/null || : > "$before_file"
+	before=$(cat "$before_file")
+	if ! enough_space; then
+		avail=$(free_mb)
+		printf "\n\n  Not enough free disk space. Nothing changed.\n" > /dev/console
+		write_update_result "$(date +%s)" "false" "true" \
+			"$(awk '$1 == "tacit" {print $2; exit}' "$before_file")" "disk_full" \
+			"$before_file" "$before_file" "${avail:-0}" "$MIN_FREE_MB"
+		rm -f "$before_file" "$after_file"
+		systemctl disable --now tacit-update-night.timer 2>/dev/null
+		systemctl reboot
+		exit 0
+	fi
+	# The screen says what the minutes are for, and to leave the computer on: it showed the boot picture, then black once
+	# the splash let the display go (about 40 s), and nothing else until the restart. Plain dots: the console's own font
+	# has no ellipsis.
+	printf "\n\n  Installing updates... Don't switch off.\n" > /dev/console
+	: > "$state/update.log"
+	record_restore_point "$before" || true
+	pacman -Su --noconfirm --noprogressbar >> "$state/update.log" 2>&1
+	rc=$?
+	pacman -Q > "$after_file" 2>/dev/null || : > "$after_file"
+	after=$(cat "$after_file")
+	untouched=false
+	[ "$before" = "$after" ] && untouched=true
+	ok=false
+	[ "$rc" = 0 ] && ok=true
+	# the versions now installed stay in the cache, the ones they replaced go: pacman never clears it, and with a fetch
+	# every two hours a small disk filled. A failed install keeps everything for the next try.
+	[ "$rc" = 0 ] && pacman -Sc --noconfirm >> "$state/update.log" 2>&1
+	write_update_result "$(date +%s)" "$ok" "$untouched" \
+		"$(awk '$1 == "tacit" {print $2; exit}' "$after_file")" "" \
+		"$before_file" "$after_file"
+	rm -f "$before_file" "$after_file"
+	# the updates are in, however they were started: a Tonight chosen earlier must not come back after this start
+	systemctl disable --now tacit-update-night.timer 2>/dev/null
+	systemctl reboot
+	;;
+pre)
+	# Asleep on battery the night's timer would wake the computer for nothing (WakeSystem=true, then no charger): it is
+	# stopped for the sleep, still enabled, and started again on waking, when it waits for the next three o'clock.
+	charger && exit 0
+	systemctl -q is-active tacit-update-night.timer || exit 0
+	now=$(date +%s)
+	three=$(date -d "$(date -d "@$now" +%F) 03:00" +%s)
+	[ "$now" -lt "$three" ] || three=$(date -d "$(date -d "@$now" +%F) 03:00 tomorrow" +%s)
+	echo "$three" > /run/tacit-update-held
+	systemctl stop tacit-update-night.timer
+	;;
+post)
+	[ -e /run/tacit-update-held ] || exit 0
+	three=$(cat /run/tacit-update-held)
+	rm -f /run/tacit-update-held
+	systemctl start --no-block tacit-update-night.timer
+	# three o'clock came while it slept: that night was one on battery
+	[ "$(date +%s)" -lt "$three" ] || said battery
+	;;
+*)
+	echo "usage: tacit-update now|cancel|tonight|cancel-tonight|night|install|pre|post" >&2
+	exit 2
+	;;
+esac

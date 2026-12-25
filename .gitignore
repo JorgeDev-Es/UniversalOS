@@ -1,18 +1,18 @@
 */src/
 */pkg/
 */*.pkg.tar.*
-*/tacit-*/
+*/universalos-*/
 */agent-host/
 out/
 # makepkg's clones of the git sources, named after each source
 bluez/bluez/
-tacit-device-book4-edge/boot/
-tacit-device-book4-edge/charge/
-tacit-device-book4-edge/port/
-tacit-foot/foot/
-tacit-foot/tllist/
+universalos-device-book4-edge/boot/
+universalos-device-book4-edge/charge/
+universalos-device-book4-edge/port/
+universalos-foot/foot/
+universalos-foot/tllist/
 libcamera/libcamera/
-tacit-qt6-declarative/qtdeclarative/
+universalos-qt6-declarative/qtdeclarative/
 */*.tar.gz
 */*.tar.zst
 */.cargo/

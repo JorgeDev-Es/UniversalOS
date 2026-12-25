@@ -1,0 +1,1110 @@
+#!/usr/bin/env python3
+"""tacit-updater-info: Built-in System & Package Updater inspector & maintenance helper.
+
+Powers Settings -> About -> Updates with honest waiting counts, download byte sizes,
+System vs Apps classification, reclaimable old update cache size, unused helper items,
+release channel status, and pre-update restore-point verification.
+"""
+import argparse
+import json
+import os
+import re
+import shutil
+import signal
+import stat
+import subprocess
+from pathlib import Path
+
+PKG_NAME_RE = re.compile(r"^[a-z0-9@_+][a-z0-9@._+-]{0,127}$")
+OFFICIAL_REPOS = {"tacit", "tacit-beta", "core", "extra", "multilib"}
+TACIT_APPS = {
+    "tacit-thyris", "tacit-pinax", "tacit-store", "tacit-praxis",
+    "tacit-mail", "tacit-gramma", "tacit-code", "tacit-activity",
+}
+SYSTEM_ONLY_RE = re.compile(
+    r"^(tacit$|tacit-session$|tacit-shell$|tacit-settings$|tacit-agent-host$|"
+    r"linux($|-)|systemd($|-)|hyprland($|-)|mesa($|-)|nvidia($|-)|vulkan-|"
+    r"pipewire($|-)|wireplumber|networkmanager|bluez($|-)|polkit($|-)|glibc|"
+    r"qt[56]-|quickshell($|-)|xdg-desktop-portal|pacman($|-)|btrfs-progs|"
+    r"mkinitcpio|grub|efibootmgr|lib[a-z0-9]|python-|perl-|fontconfig|"
+    r"noto-fonts|ttf-|otf-|avahi($|-)|bluedevil|breeze($|-)|cmake($|-)|"
+    r"geoclue|hwloc|jdk-|jre-|openjdk|kde-cli-tools|kded|kdialog|kguiaddons|"
+    r"kio($|-)|knewstuff|knighttime|kscreenlocker|kvantum|kwallet|kwin|"
+    r"plasma-|pavucontrol|nautilus|gnome-text-editor|neovim|nvim|vim|btop|"
+    r"htop|nvtop|foot($|-)|xterm|uxterm|dolphin|thunar|kate|kwrite|gwenview|"
+    r"evince|okular|loupe|eog|totem|swappy|blueman|nm-connection-editor|"
+    r"v4l-utils|gpsd|yazi)",
+    re.IGNORECASE,
+)
+PLUMBING_ONLY_CATS = {
+    "System", "Settings", "ConsoleOnly", "HardwareSettings",
+    "DesktopSettings", "Monitor", "TerminalEmulator", "Core",
+}
+KNOWN_LABELS = {
+    "tacit": "Tacit", "tacit-session": "Tacit desktop", "tacit-shell": "Tacit shell",
+    "tacit-settings": "Settings", "tacit-agent-host": "Agent host",
+    "tacit-thyris": "Thyris", "tacit-pinax": "Pinax", "tacit-store": "Apps",
+    "tacit-praxis": "Praxis", "tacit-mail": "Gràmma", "tacit-gramma": "Gràmma",
+    "tacit-code": "Graphis", "tacit-activity": "Activity",
+    "linux": "Linux kernel", "linux-lts": "Linux kernel (LTS)", "linux-zen": "Linux kernel (Zen)",
+    "mesa": "Graphics drivers", "vulkan-radeon": "AMD graphics", "vulkan-intel": "Intel graphics",
+    "nvidia": "NVIDIA graphics", "nvidia-open": "NVIDIA graphics",
+    "pipewire": "Sound system", "wireplumber": "Sound routing",
+    "networkmanager": "Networking", "bluez": "Bluetooth", "hyprland": "Window manager",
+    "firefox": "Firefox", "chromium": "Chromium", "discord": "Discord", "spotify": "Spotify",
+    "code": "Visual Studio Code", "obsidian": "Obsidian", "vlc": "VLC", "gimp": "GIMP",
+    "telegram-desktop": "Telegram", "libreoffice-fresh": "LibreOffice",
+    "libreoffice-still": "LibreOffice", "steam": "Steam",
+}
+KERNEL_GROUP_RE = re.compile(
+    r"^(linux|.*firmware|mesa|vulkan|nvidia|amd|intel-ucode|pipewire|wireplumber|alsa|"
+    r"bluez|systemd|udev|upower|dbus|mkinitcpio|grub|dracut|efibootmgr|btrfs|e2fsprogs|"
+    r"xfsprogs|f2fs|lvm2|cryptsetup|fwupd|power-profiles|acpid|acpica|iw|wireless)",
+    re.IGNORECASE,
+)
+DESKTOP_GROUP_RE = re.compile(
+    r"^(tacit|hypr|quickshell|qt[56]|gtk|wayland|wlroots|cairo|pango|freetype|harfbuzz|"
+    r"font|ttf-|otf-|noto|adwaita|breeze|plasma|kwin|kio|kded|kde|kf[56]|k[a-z]+addons|"
+    r"xdg|icon|gstreamer|ffmpeg|libva|libdrm|egl|glvnd|xorg|xwayland|wl-|grim|slurp|"
+    r"foot|kitty|nautilus|pavucontrol|kvantum|kwallet|kdialog|knewstuff|kscreenlocker)",
+    re.IGNORECASE,
+)
+SECURITY_GROUP_RE = re.compile(
+    r"^(openssl|gnutls|nss|nspr|ca-certificates|curl|glibc|polkit|openssh|gpg|gnupg|"
+    r"gpgme|wireguard|networkmanager|wpa_supplicant|iwd|nftables|iptables|sudo|pam|"
+    r"shadow|krb5|libseccomp|audit|nettle|libgcrypt|libsodium|argon2|p11-kit|libssh)",
+    re.IGNORECASE,
+)
+SYSTEM_GROUP_META = [
+    ("kernel", "System core & hardware drivers", "memory"),
+    ("desktop", "Desktop & graphics", "desktop_windows"),
+    ("security", "Security & networking", "shield"),
+    ("libraries", "Core libraries & system tools", "extension"),
+]
+CHANNEL_HELPER = Path("/usr/lib/tacit/tacit-channel")
+RM_BATCH_SIZE = 1000
+
+
+def run_cmd(cmd, timeout=15):
+    env = dict(os.environ, LC_ALL="C")
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=env)
+        return r.returncode, r.stdout, r.stderr
+    except (OSError, subprocess.TimeoutExpired):
+        return 127, "", ""
+
+
+def lstat_regular(path: Path):
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return None
+    return st if stat.S_ISREG(st.st_mode) else None
+
+
+def verify_root_helper(path: Path) -> bool:
+    """Require a root-owned, non-symlink, non-group/world-writable executable."""
+    st = lstat_regular(path)
+    if st is None:
+        return False
+    if st.st_uid != 0:
+        return False
+    if (st.st_mode & 0o022) != 0:
+        return False
+    return os.access(path, os.X_OK)
+
+
+def is_pacman_locked(db_lock: Path) -> bool:
+    try:
+        os.lstat(db_lock)
+        return True
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+
+
+def clean_version(ver: str) -> str:
+    """Strip pacman epoch ('1:') and pkgrel ('-2') for human-readable display."""
+    s = str(ver or "").strip()
+    if ":" in s:
+        s = s.split(":", 1)[1]
+    if "-" in s:
+        s = s.rsplit("-", 1)[0]
+    return s
+
+
+def _short_ver(v: str) -> str:
+    parts = v.split(".")
+    if len(parts) >= 4 and len(v) > 10 and all(p.isdigit() for p in parts[:2]):
+        return f"{parts[0]}.{parts[1]}"
+    return v
+
+
+def format_version_change(old_v: str, new_v: str) -> tuple[str, str, str]:
+    old_c = clean_version(old_v)
+    new_c = clean_version(new_v)
+    if old_c == new_c:
+        return old_c, new_c, "Maintenance update"
+    old_s, new_s = _short_ver(old_c), _short_ver(new_c)
+    if old_s != new_s:
+        return old_s, new_s, f"{old_s} → {new_s}"
+    return old_c, new_c, f"{old_c} → {new_c}"
+
+
+def parse_desktop_file(path: str) -> dict | None:
+    """Parse a visible GUI [Desktop Entry] returning Name, Icon, Summary, Categories; None if hidden/CLI/plumbing."""
+    try:
+        in_entry = False
+        fields: dict[str, str] = {}
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            for raw in fh:
+                line = raw.strip()
+                if not line or line.startswith("#"):
+                    continue
+                if line.startswith("["):
+                    in_entry = (line == "[Desktop Entry]")
+                    continue
+                if not in_entry or "=" not in line:
+                    continue
+                k, v = line.split("=", 1)
+                k, v = k.strip(), v.strip()
+                if k in ("Type", "Name", "GenericName", "Comment", "Icon", "NoDisplay", "Hidden", "Terminal", "Categories"):
+                    fields.setdefault(k, v)
+    except OSError:
+        return None
+    if fields.get("Type") != "Application":
+        return None
+    if fields.get("NoDisplay", "").lower() == "true" or fields.get("Hidden", "").lower() == "true":
+        return None
+    if fields.get("Terminal", "").lower() == "true":
+        return None
+    cats = [c.strip() for c in fields.get("Categories", "").split(";") if c.strip()]
+    if cats and set(cats).issubset(PLUMBING_ONLY_CATS):
+        return None
+    name = fields.get("Name", "").strip()
+    if not name:
+        return None
+    summary = fields.get("GenericName", "").strip() or fields.get("Comment", "").strip()
+    if len(summary) > 64:
+        summary = summary[:61].rstrip() + "…"
+    return {
+        "name": name,
+        "icon": fields.get("Icon", "").strip(),
+        "summary": summary,
+    }
+
+
+def system_group_for(pkg: str) -> str:
+    if KERNEL_GROUP_RE.match(pkg):
+        return "kernel"
+    if SECURITY_GROUP_RE.match(pkg):
+        return "security"
+    if DESKTOP_GROUP_RE.match(pkg):
+        return "desktop"
+    return "libraries"
+
+
+def pretty_name(pkg: str) -> str:
+    low = pkg.lower()
+    if low in KNOWN_LABELS:
+        return KNOWN_LABELS[low]
+    clean = re.sub(r"^(flatpak|flathub|aur):", "", pkg, flags=re.IGNORECASE)
+    clean = re.sub(r"-(bin|git|appimage)$", "", clean, flags=re.IGNORECASE)
+    return " ".join(w[:1].upper() + w[1:] for w in re.split(r"[-_]+", clean) if w)
+
+
+def detect_channel(pacman_conf: Path, state_file: Path) -> str:
+    if pacman_conf.is_file():
+        try:
+            txt = pacman_conf.read_text(encoding="utf-8", errors="ignore")
+            if re.search(r"^\s*\[tacit-beta\]\s*$", txt, re.M):
+                return "beta"
+            if re.search(r"^\s*\[tacit\]\s*$", txt, re.M):
+                return "stable"
+        except OSError:
+            pass
+    if state_file.is_file():
+        try:
+            val = state_file.read_text(encoding="utf-8", errors="ignore").strip()
+            if val in ("stable", "beta"):
+                return val
+        except OSError:
+            pass
+    return "unconfigured"
+
+
+def cache_pkg_key(filename: str) -> str:
+    stem = filename.split(".pkg.tar.", 1)[0]
+    # name-version-arch -> drop -arch
+    return stem.rsplit("-", 1)[0].replace("%3A", ":") if "-" in stem else stem
+
+
+def scan_cache(
+    cache_dir: Path,
+    installed_keys: set,
+    waiting_files: set,
+    waiting_keys: set,
+) -> tuple[int, list[tuple[Path, int]]]:
+    """Return (total_pkg_bytes, [(superseded_regular_path, size), ...]) safely without touching symlinks."""
+    total = 0
+    superseded = []
+    try:
+        dir_st = os.lstat(cache_dir)
+        if not stat.S_ISDIR(dir_st.st_mode):
+            return 0, []
+        cache_root = cache_dir.resolve()
+        entries = list(cache_dir.iterdir())
+    except OSError:
+        return 0, []
+    for entry in entries:
+        st = lstat_regular(entry)
+        if st is None:
+            continue
+        name = entry.name
+        if ".pkg.tar." not in name or name.endswith(".sig") or name.startswith("-") or "/" in name:
+            continue
+        sz = st.st_size
+        total += sz
+        if name in waiting_files:
+            continue
+        key = cache_pkg_key(name)
+        if key in installed_keys or key in waiting_keys:
+            continue
+        try:
+            if entry.parent.resolve() != cache_root:
+                continue
+        except OSError:
+            continue
+        superseded.append((entry, sz))
+    return total, superseded
+
+
+def compute_cache_stats(
+    cache_dir: Path,
+    installed_keys: set,
+    waiting_files: set,
+    waiting_keys: set | None = None,
+) -> tuple[int, int, int]:
+    total, superseded = scan_cache(cache_dir, installed_keys, waiting_files, waiting_keys or set())
+    return total, sum(sz for _, sz in superseded), len(superseded)
+
+
+def parse_si_bytes(raw: str) -> int:
+    m = re.match(r"^\s*([0-9]+(?:\.[0-9]+)?)\s*([KMGT]?i?B)\s*$", raw, re.I)
+    if not m:
+        return 0
+    val = float(m.group(1))
+    unit = m.group(2).lower()
+    mult = {
+        "b": 1, "kb": 1000, "kib": 1024, "mb": 1000**2, "mib": 1024**2,
+        "gb": 1000**3, "gib": 1024**3, "tb": 1000**4, "tib": 1024**4,
+    }.get(unit, 1)
+    return int(round(val * mult))
+
+
+def query_waiting_and_installed(sync: bool = False) -> tuple[int, list[tuple[str, str, str]], set[str], set[str]]:
+    qu_out = ""
+    if sync and shutil.which("checkupdates"):
+        cu_rc, cu_out, _ = run_cmd(["checkupdates"], timeout=25)
+        if cu_rc in (0, 2):
+            qu_out = cu_out
+        else:
+            _, qu_out, _ = run_cmd(["pacman", "-Qu"])
+    else:
+        _, qu_out, _ = run_cmd(["pacman", "-Qu"])
+    waiting_raw = []
+    for line in qu_out.splitlines():
+        line = line.strip()
+        if " -> " in line and not line.endswith(" [ignored]"):
+            m = re.match(r"^(\S+)\s+(\S+)\s+->\s+(\S+)$", line)
+            if m and PKG_NAME_RE.match(m.group(1)):
+                waiting_raw.append((m.group(1), m.group(2), m.group(3)))
+    waiting_keys = {f"{n}-{new_v}" for n, _, new_v in waiting_raw}
+
+    q_rc, q_out, _ = run_cmd(["pacman", "-Q"])
+    installed_keys = set()
+    for line in q_out.splitlines():
+        parts = line.split()
+        if len(parts) >= 2:
+            installed_keys.add(f"{parts[0]}-{parts[1]}")
+    return q_rc, waiting_raw, waiting_keys, installed_keys
+
+
+def resolve_safe_holds(
+    cache_dir: Path,
+    si_sizes: dict[str, int],
+    max_iters: int = 8,
+) -> tuple[list[str], dict[str, int], dict[str, bool], set[str], int, int, int]:
+    """Iteratively hold blocking packages (e.g. compositor pins) to find a dependency-clean pacman -Sup set."""
+    held: set[str] = set()
+    for _ in range(max_iters):
+        cmd = ["pacman", "-Sup", "--print-format", "%n %s %f %l"]
+        if held:
+            cmd += ["--ignore", ",".join(sorted(held))]
+        rc, out, err = run_cmd(cmd, timeout=15)
+        if rc == 0:
+            size_map: dict[str, int] = {}
+            cached_map: dict[str, bool] = {}
+            waiting_files: set[str] = set()
+            total_dl = 0
+            cached_dl = 0
+            for line in out.splitlines():
+                if not line or line.startswith(":"):
+                    continue
+                parts = line.split()
+                if len(parts) < 4:
+                    continue
+                name, sz_s, fname, loc = parts[0], parts[1], parts[2], parts[3]
+                try:
+                    sz = int(sz_s)
+                except ValueError:
+                    sz = 0
+                is_cached = loc.startswith("file://")
+                if sz <= 0:
+                    if fname and "/" not in fname and not fname.startswith("-"):
+                        st = lstat_regular(cache_dir / fname)
+                        if st is not None:
+                            sz = st.st_size
+                            is_cached = True
+                    if sz <= 0:
+                        sz = si_sizes.get(name, 0)
+                size_map[name] = sz
+                cached_map[name] = is_cached
+                waiting_files.add(fname)
+                total_dl += sz
+                if is_cached:
+                    cached_dl += sz
+            return sorted(held), size_map, cached_map, waiting_files, total_dl, cached_dl, len(size_map)
+        added: set[str] = set()
+        for line in (err + "\n" + out).splitlines():
+            m1 = re.search(r"installing\s+(\S+)\s+\([^)]+\)\s+breaks dependency", line)
+            if m1 and PKG_NAME_RE.match(m1.group(1)):
+                added.add(m1.group(1))
+            m2 = re.search(r"unable to satisfy dependency\s+'[^']+'\s+required by\s+(\S+)", line)
+            if m2 and PKG_NAME_RE.match(m2.group(1)):
+                added.add(m2.group(1))
+            m3 = re.search(r"::\s+(\S+)\s+and\s+(\S+)\s+are in conflict", line)
+            if m3 and PKG_NAME_RE.match(m3.group(1)):
+                added.add(m3.group(1))
+        if not added or added.issubset(held):
+            break
+        held |= added
+    return sorted(held), {}, {}, set(), 0, 0, 0
+
+
+def query_flatpak_updates() -> tuple[list[dict], int]:
+    """Return (app_updates, runtime_update_count) when flatpak is installed; empty list otherwise."""
+    if not shutil.which("flatpak"):
+        return [], 0
+    rc_app, out_app, _ = run_cmd(
+        ["flatpak", "remote-ls", "--updates", "--app", "--columns=application,name,version,download-size"],
+        timeout=8,
+    )
+    apps: list[dict] = []
+    if rc_app == 0:
+        seen_ids: set[str] = set()
+        for line in out_app.splitlines():
+            parts = line.split("\t")
+            if not parts or not parts[0].strip():
+                continue
+            app_id = parts[0].strip()
+            if app_id in seen_ids or not re.match(r"^[A-Za-z0-9._-]+$", app_id):
+                continue
+            seen_ids.add(app_id)
+            raw_name = parts[1].strip() if len(parts) > 1 and parts[1].strip() else app_id.rsplit(".", 1)[-1]
+            label = KNOWN_LABELS.get(raw_name.lower()) or raw_name
+            ver = parts[2].strip() if len(parts) > 2 else ""
+            dl_bytes = parse_si_bytes(parts[3].strip().replace("\xa0", " ")) if len(parts) > 3 else 0
+            apps.append({
+                "id": app_id,
+                "name": f"flatpak:{app_id}",
+                "label": label,
+                "icon": app_id,
+                "summary": "Flatpak app",
+                "from": "",
+                "to": ver,
+                "versionChange": f"Update to {ver}" if ver else "App update",
+                "downloadBytes": dl_bytes,
+                "cached": False,
+                "external": True,
+                "source": "Flatpak",
+                "kind": "flatpak",
+            })
+    rc_rt, out_rt, _ = run_cmd(
+        ["flatpak", "remote-ls", "--updates", "--runtime", "--columns=application"],
+        timeout=8,
+    )
+    rt_count = len([l for l in out_rt.splitlines() if l.strip()]) if rc_rt == 0 else 0
+    return apps, rt_count
+
+
+def read_recent_history(pacman_log: Path, limit: int = 12) -> list[dict]:
+    """Read last N ALPM upgraded entries from pacman.log safely without scanning huge logs."""
+    st = lstat_regular(pacman_log)
+    if st is None or st.st_size <= 0:
+        return []
+    try:
+        with open(pacman_log, "rb") as fh:
+            if st.st_size > 131072:
+                fh.seek(-131072, os.SEEK_END)
+            tail = fh.read().decode("utf-8", errors="replace")
+    except OSError:
+        return []
+    entries: list[dict] = []
+    for line in reversed(tail.splitlines()):
+        m = re.match(r"^\[(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})[^\]]*\]\s+\[ALPM\]\s+upgraded\s+(\S+)\s+\(([^ ]+)\s+->\s+([^)]+)\)", line)
+        if not m:
+            continue
+        dt, tm, name, old_v, new_v = m.group(1), m.group(2), m.group(3), m.group(4), m.group(5)
+        old_c, new_c, ver_change = format_version_change(old_v, new_v)
+        entries.append({
+            "date": f"{dt} {tm}",
+            "name": name,
+            "label": pretty_name(name),
+            "from": old_c,
+            "to": new_c,
+            "versionChange": ver_change,
+        })
+        if len(entries) >= limit:
+            break
+    return entries
+
+
+def inspect_status(
+    state_dir: Path,
+    boot_dir: Path,
+    cache_dir: Path,
+    pacman_conf: Path,
+    update_bin: Path,
+    sync: bool = False,
+    pacman_log: Path = Path("/var/log/pacman.log"),
+) -> dict:
+    managed = update_bin.is_file() and os.access(update_bin, os.X_OK)
+
+    # 1. Waiting & installed packages (excluding [ignored])
+    _, waiting_raw, waiting_keys, installed_keys = query_waiting_and_installed(sync=sync)
+
+    # 2. Classify waiting packages (real user GUI Apps with .desktop metadata vs System) + fallback Download Size from pacman -Si
+    pkgs = [w[0] for w in waiting_raw]
+    desktop_meta: dict[str, dict] = {}
+    repos = {}
+    si_sizes = {}
+    if pkgs:
+        _, ql_out, _ = run_cmd(["pacman", "-Ql", "--", *pkgs])
+        for line in ql_out.splitlines():
+            parts = line.split(None, 1)
+            if len(parts) == 2 and parts[1].startswith("/usr/share/applications/") and parts[1].endswith(".desktop"):
+                pkg_n, dpath = parts[0], parts[1].strip()
+                if pkg_n not in desktop_meta:
+                    if os.path.exists(dpath):
+                        parsed = parse_desktop_file(dpath)
+                        if parsed is not None:
+                            desktop_meta[pkg_n] = parsed
+                    elif not SYSTEM_ONLY_RE.match(pkg_n):
+                        desktop_meta[pkg_n] = {"name": pretty_name(pkg_n), "icon": "", "summary": ""}
+        _, si_out, _ = run_cmd(["pacman", "-Si", "--", *pkgs])
+        cur_repo = ""
+        cur_name = ""
+        for line in si_out.splitlines():
+            if line.startswith("Repository"):
+                cur_repo = line.split(":", 1)[1].strip()
+            elif line.startswith("Name"):
+                cur_name = line.split(":", 1)[1].strip()
+                repos.setdefault(cur_name, cur_repo)
+            elif line.startswith("Download Size") and cur_name:
+                si_sizes.setdefault(cur_name, parse_si_bytes(line.split(":", 1)[1]))
+
+    # 3. Download size & cached status per package (also detect dependency pin/conflict honestly,
+    # and resolve a safe --ignore hold-closure so pinned packages don't trap the user in read-only mode).
+    # Note: pacman's `%s` emits remaining network bytes, which is `0` when the archive is already in cache_dir.
+    sup_rc, sup_out, sup_err = run_cmd(["pacman", "-Sup", "--print-format", "%n %s %f %l"])
+    size_map = {}
+    cached_map = {}
+    waiting_files = set()
+    total_dl = 0
+    cached_dl = 0
+    conflict_detail = ""
+    held_packages: list[str] = []
+    safe_update_count = 0
+    safe_total_dl = 0
+    safe_cached_dl = 0
+    if sup_rc != 0:
+        err_lines = [l.lstrip(": ").strip() for l in (sup_err + "\n" + sup_out).splitlines() if l.strip()]
+        specific = [l for l in err_lines if "breaks dependency" in l or "conflict" in l.lower()]
+        generic = [l for l in err_lines if "could not satisfy" in l.lower()]
+        if specific:
+            conflict_detail = specific[0]
+        elif generic:
+            conflict_detail = generic[0]
+        if conflict_detail and waiting_raw:
+            held_packages, safe_smap, safe_cmap, safe_wfiles, safe_total_dl, safe_cached_dl, safe_update_count = (
+                resolve_safe_holds(cache_dir, si_sizes)
+            )
+            waiting_files |= safe_wfiles
+    for line in sup_out.splitlines():
+        if not line or line.startswith(":"):
+            continue
+        parts = line.split()
+        if len(parts) < 4:
+            continue
+        name, sz_s, fname, loc = parts[0], parts[1], parts[2], parts[3]
+        try:
+            sz = int(sz_s)
+        except ValueError:
+            sz = 0
+        is_cached = loc.startswith("file://")
+        if sz <= 0:
+            if fname and "/" not in fname and not fname.startswith("-"):
+                st = lstat_regular(cache_dir / fname)
+                if st is not None:
+                    sz = st.st_size
+                    is_cached = True
+            if sz <= 0:
+                sz = si_sizes.get(name, 0)
+        size_map[name] = sz
+        cached_map[name] = is_cached
+        waiting_files.add(fname)
+        total_dl += sz
+        if is_cached:
+            cached_dl += sz
+
+    if sup_rc == 0:
+        safe_update_count = len(waiting_raw)
+        safe_total_dl = total_dl
+        safe_cached_dl = cached_dl
+
+    if not size_map and waiting_raw:
+        # Fallback when -Sup fails (e.g. dependency pin): resolve cached archives by version key or -Si size.
+        cached_by_key = {}
+        try:
+            if stat.S_ISDIR(os.lstat(cache_dir).st_mode):
+                for entry in cache_dir.iterdir():
+                    st = lstat_regular(entry)
+                    if st is not None and ".pkg.tar." in entry.name and not entry.name.endswith(".sig"):
+                        cached_by_key[cache_pkg_key(entry.name)] = st.st_size
+        except OSError:
+            pass
+        for name, _, new_v in waiting_raw:
+            key = f"{name}-{new_v}"
+            if key in cached_by_key:
+                sz = cached_by_key[key]
+                size_map[name] = sz
+                cached_map[name] = True
+                total_dl += sz
+                cached_dl += sz
+            else:
+                sz = si_sizes.get(name, 0)
+                size_map[name] = sz
+                total_dl += sz
+
+    held_set = set(held_packages)
+    flatpak_updates, flatpak_runtime_count = query_flatpak_updates()
+    recent_history = read_recent_history(pacman_log)
+
+    _, qm_out, _ = run_cmd(["pacman", "-Qm"])
+    foreign = {l.split()[0] for l in qm_out.splitlines() if l.strip()}
+
+    _, qdt_out, _ = run_cmd(["pacman", "-Qdtq"])
+    orphans = [l.strip() for l in qdt_out.splitlines() if PKG_NAME_RE.match(l.strip())]
+
+    system_updates = []
+    app_updates = []
+    group_totals: dict[str, dict] = {
+        key: {"key": key, "label": label, "glyph": glyph, "count": 0, "downloadBytes": 0}
+        for key, label, glyph in SYSTEM_GROUP_META
+    }
+    for name, old_v, new_v in waiting_raw:
+        repo = repos.get(name, "")
+        is_foreign = name in foreign or bool(re.match(r"^(flatpak|flathub|aur):", name, re.I))
+        is_ext_repo = bool(repo) and repo not in OFFICIAL_REPOS
+        is_ext = is_foreign or is_ext_repo
+        dmeta = desktop_meta.get(name)
+        is_app = name in TACIT_APPS or (not SYSTEM_ONLY_RE.match(name) and dmeta is not None)
+        old_c, new_c, ver_change = format_version_change(old_v, new_v)
+        dl_bytes = size_map.get(name, 0)
+        entry = {
+            "name": name,
+            "label": KNOWN_LABELS.get(name.lower()) or (dmeta["name"] if dmeta else pretty_name(name)),
+            "icon": dmeta["icon"] if dmeta else "",
+            "summary": dmeta["summary"] if dmeta else "",
+            "from": old_c,
+            "to": new_c,
+            "versionChange": ver_change,
+            "downloadBytes": dl_bytes,
+            "cached": cached_map.get(name, False),
+            "repo": repo or ("foreign" if is_foreign else ""),
+            "held": name in held_set,
+            "kind": "pacman",
+        }
+        if is_app:
+            entry["external"] = is_ext
+            entry["source"] = (repo if (repo and repo not in OFFICIAL_REPOS) else "Outside Tacit") if is_ext else "Tacit"
+            app_updates.append(entry)
+        else:
+            grp = system_group_for(name)
+            entry["group"] = grp
+            group_totals[grp]["count"] += 1
+            group_totals[grp]["downloadBytes"] += dl_bytes
+            system_updates.append(entry)
+
+    app_updates.sort(key=lambda e: (-e["downloadBytes"], e["label"].lower()))
+    system_updates.sort(key=lambda e: e["label"].lower())
+    system_groups = [g for g in group_totals.values() if g["count"] > 0]
+
+    # 4. Cache & disk space
+    cache_total, cache_reclaim, cache_files = compute_cache_stats(
+        cache_dir, installed_keys, waiting_files, waiting_keys
+    )
+    try:
+        du = shutil.disk_usage("/")
+        disk_free, disk_total = du.free, du.total
+    except OSError:
+        disk_free, disk_total = 0, 0
+    try:
+        min_free_mb = max(0, int(os.environ.get("TACIT_UPDATE_MIN_FREE_MB", "512")))
+    except ValueError:
+        min_free_mb = 512
+    min_free = min_free_mb * 1024 * 1024
+
+    # 5. Restore point & rollback boot entry
+    rp_summary = None
+    rp_file = state_dir / "restore-point.json"
+    if lstat_regular(rp_file) is not None:
+        try:
+            rp = json.loads(rp_file.read_text(encoding="utf-8"))
+            if isinstance(rp, dict):
+                rp_summary = {
+                    "at": rp.get("at", 0),
+                    "version": rp.get("version", ""),
+                    "fsType": rp.get("fsType", ""),
+                    "snapshotType": rp.get("snapshotType", ""),
+                    "snapshot": rp.get("snapshot", ""),
+                    "snapshotOk": rp.get("snapshotOk") is True,
+                    "packageCount": rp.get("packageCount", len(rp.get("packages", [])) if isinstance(rp.get("packages"), list) else 0),
+                }
+        except (OSError, ValueError):
+            rp_summary = None
+    rb_entry = boot_dir / "loader" / "entries" / "tacit-rollback.conf"
+    rollback_boot = lstat_regular(rb_entry) is not None
+
+    return {
+        "managed": managed,
+        "waitingCount": len(waiting_raw),
+        "systemUpdates": system_updates,
+        "systemGroups": system_groups,
+        "appUpdates": app_updates,
+        "flatpakUpdates": flatpak_updates,
+        "flatpakRuntimeCount": flatpak_runtime_count,
+        "heldPackages": held_packages,
+        "safeUpdateCount": safe_update_count,
+        "safeTotalDownloadBytes": safe_total_dl,
+        "safeRemainingDownloadBytes": max(0, safe_total_dl - safe_cached_dl),
+        "totalDownloadBytes": total_dl,
+        "cachedBytes": cached_dl,
+        "remainingDownloadBytes": max(0, total_dl - cached_dl),
+        "foreignCount": len(foreign),
+        "orphanCount": len(orphans),
+        "orphans": orphans[:25],
+        "cacheTotalBytes": cache_total,
+        "cacheReclaimableBytes": cache_reclaim,
+        "cacheReclaimableFiles": cache_files,
+        "diskFreeBytes": disk_free,
+        "diskTotalBytes": disk_total,
+        "diskLow": disk_free > 0 and disk_free < min_free,
+        "channel": detect_channel(pacman_conf, state_dir / "channel"),
+        "restorePoint": rp_summary,
+        "rollbackBootEntry": rollback_boot,
+        "conflictWarning": conflict_detail,
+        "recentHistory": recent_history,
+    }
+
+
+def emit(obj: dict) -> None:
+    print(json.dumps(obj, separators=(",", ":")), flush=True)
+
+
+def run_clean_cache(cache_dir: Path, db_lock: Path, dry_run: bool) -> int:
+    if is_pacman_locked(db_lock):
+        emit({"ok": False, "cause": "busy", "freedBytes": 0})
+        return 1
+    q_rc, _, waiting_keys, installed_keys = query_waiting_and_installed()
+    if q_rc != 0:
+        emit({"ok": False, "cause": "failed", "freedBytes": 0})
+        return 1
+    _, sup_out, _ = run_cmd(["pacman", "-Sup", "--print-format", "%n %s %f %l"])
+    waiting_files = set()
+    for line in sup_out.splitlines():
+        if not line or line.startswith(":"):
+            continue
+        parts = line.split()
+        if len(parts) >= 4:
+            waiting_files.add(parts[2])
+    _, superseded = scan_cache(cache_dir, installed_keys, waiting_files, waiting_keys)
+    if not superseded:
+        emit({"ok": True, "dryRun": dry_run, "freedBytes": 0, "files": []} if dry_run else {"ok": True, "freedBytes": 0})
+        return 0
+    if dry_run:
+        emit({
+            "ok": True,
+            "dryRun": True,
+            "files": [str(p) for p, _ in superseded],
+            "freedBytes": sum(sz for _, sz in superseded),
+        })
+        return 0
+    # Delete ONLY superseded archives (+ matching .sig) so staged waiting updates are never wiped.
+    targets = []
+    for p, _ in superseded:
+        targets.append(str(p))
+        sig = Path(f"{p}.sig")
+        if lstat_regular(sig) is not None:
+            targets.append(str(sig))
+    for i in range(0, len(targets), RM_BATCH_SIZE):
+        batch = targets[i:i + RM_BATCH_SIZE]
+        proc = subprocess.run(
+            ["pkexec", "--disable-internal-agent", "/usr/bin/rm", "-f", "--", *batch],
+            capture_output=True,
+            text=True,
+        )
+        if proc.returncode != 0:
+            cause = "cancelled" if proc.returncode in (126, 127) else "failed"
+            freed = sum(sz for p, sz in superseded if not os.path.lexists(p))
+            emit({"ok": False, "cause": cause, "freedBytes": freed})
+            return 1
+    freed = sum(sz for p, sz in superseded if not os.path.lexists(p))
+    emit({"ok": True, "freedBytes": freed})
+    return 0
+
+
+def run_remove_orphans(db_lock: Path, dry_run: bool) -> int:
+    if is_pacman_locked(db_lock):
+        emit({"ok": False, "cause": "busy", "removed": 0})
+        return 1
+    _, qdt_out, _ = run_cmd(["pacman", "-Qdtq"])
+    orphans = [l.strip() for l in qdt_out.splitlines() if PKG_NAME_RE.match(l.strip())]
+    if not orphans:
+        emit({"ok": True, "removed": 0})
+        return 0
+    if dry_run:
+        emit({"ok": True, "dryRun": True, "orphans": orphans})
+        return 0
+    proc = subprocess.run(
+        ["pkexec", "--disable-internal-agent", "/usr/bin/pacman", "-Rns", "--noconfirm", "--", *orphans],
+        capture_output=True,
+        text=True,
+    )
+    if proc.returncode != 0:
+        cause = "cancelled" if proc.returncode in (126, 127) else "failed"
+        emit({"ok": False, "cause": cause, "removed": 0})
+        return 1
+    emit({"ok": True, "removed": len(orphans)})
+    return 0
+
+
+def run_set_channel(target: str) -> int:
+    if target not in ("stable", "beta"):
+        emit({"ok": False, "cause": "invalid_channel"})
+        return 2
+    if not verify_root_helper(CHANNEL_HELPER):
+        emit({"ok": False, "cause": "missing_helper"})
+        return 1
+    proc = subprocess.run(
+        ["pkexec", "--disable-internal-agent", str(CHANNEL_HELPER), "set", target],
+        capture_output=True,
+        text=True,
+    )
+    if proc.returncode != 0:
+        cause = "cancelled" if proc.returncode in (126, 127) else "failed"
+        emit({"ok": False, "cause": cause})
+        return 1
+    emit({"ok": True, "channel": target})
+    return 0
+
+
+def classify_pacman_failure(lines: list[str], rc: int) -> str:
+    if rc in (126, 127):
+        return "cancelled"
+    joined = "\n".join(lines).lower()
+    if "breaks dependency" in joined or "could not satisfy" in joined or "are in conflict" in joined:
+        return "conflict"
+    if "unable to lock database" in joined or "db.lck" in joined:
+        return "busy"
+    if "not enough free disk space" in joined or "no space left on device" in joined:
+        return "disk_full"
+    if "failed retrieving file" in joined or "could not resolve host" in joined or "failed to synchronize" in joined:
+        return "offline"
+    return "failed"
+
+
+def mark_restart_needed() -> None:
+    try:
+        boot_id = Path("/proc/sys/kernel/random/boot_id").read_text(encoding="utf-8").strip()
+        if not boot_id:
+            return
+        state_dir = Path.home() / ".local" / "state" / "tacit"
+        state_dir.mkdir(parents=True, exist_ok=True)
+        (state_dir / "restart-needed").write_text(boot_id + "\n", encoding="utf-8")
+    except OSError:
+        pass
+
+
+def parse_ignore_csv(raw: str) -> list[str]:
+    if not raw:
+        return []
+    out = []
+    for part in raw.split(","):
+        p = part.strip()
+        if p and PKG_NAME_RE.match(p) and p not in out:
+            out.append(p)
+    return out
+
+
+def run_install_flatpak(app_id: str = "") -> int:
+    if not shutil.which("flatpak"):
+        emit({"result": "failed", "cause": "missing_flatpak"})
+        return 1
+    if app_id and not re.match(r"^[A-Za-z0-9._-]+$", app_id):
+        emit({"result": "failed", "cause": "invalid_app"})
+        return 2
+    target_label = app_id.rsplit(".", 1)[-1] if app_id else "Flatpak apps"
+    emit({"phase": f"Updating {target_label}", "progress": 0.15, "log": f"Starting Flatpak update: {target_label}"})
+    cmd = ["flatpak", "update", "-y", "--noninteractive"]
+    if app_id:
+        cmd.append(app_id)
+    try:
+        with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as p:
+            for raw in p.stdout:
+                line = raw.strip()
+                if line:
+                    emit({"log": line, "phase": f"Updating {target_label}", "progress": 0.55})
+            rc = p.wait()
+    except OSError:
+        emit({"result": "failed", "cause": "exec_failed"})
+        return 1
+    if rc == 0:
+        emit({"result": "ok", "progress": 1.0, "restartDue": False, "log": f"Finished updating {target_label}"})
+        return 0
+    emit({"result": "failed", "cause": "failed"})
+    return 1
+
+
+def run_install_live(db_lock: Path, ignore_pkgs: list[str] | None = None, with_flatpak: bool = False) -> int:
+    if is_pacman_locked(db_lock):
+        emit({"result": "failed", "cause": "busy"})
+        return 1
+    env = dict(os.environ, LC_ALL="C")
+    ignores = [p for p in (ignore_pkgs or []) if PKG_NAME_RE.match(p)]
+    start_msg = (
+        f"Starting compatible update (holding {len(ignores)} pinned)"
+        if ignores else "Starting system update"
+    )
+    emit({"phase": start_msg, "progress": 0.05, "log": start_msg})
+    cmd = ["pkexec", "--disable-internal-agent", "/usr/bin/env", "LC_ALL=C"]
+    if Path("/usr/bin/stdbuf").is_file():
+        cmd += ["/usr/bin/stdbuf", "-oL"]
+    cmd += ["/usr/bin/pacman", "-Syu", "--noconfirm", "--noprogressbar"]
+    if ignores:
+        cmd += ["--ignore", ",".join(ignores)]
+    seen_lines = []
+    changed_any = False
+    sigterm_ignored = False
+    try:
+        with subprocess.Popen(
+            cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            env=env,
+        ) as p:
+            total_steps = 1
+            for raw in p.stdout:
+                if not sigterm_ignored:
+                    # Once pacman begins outputting after polkit auth, never abort mid-transaction on UI close.
+                    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+                    sigterm_ignored = True
+                line = raw.strip()
+                if line:
+                    seen_lines.append(line)
+                    if len(seen_lines) > 120:
+                        seen_lines.pop(0)
+                m = re.match(r"^\((\d+)/(\d+)\)\s+(upgrading|installing|removing)\s+(\S+)", line)
+                if m:
+                    changed_any = True
+                    cur, tot, verb, pkg = int(m.group(1)), max(1, int(m.group(2))), m.group(3), m.group(4)
+                    total_steps = tot
+                    emit({
+                        "phase": f"{verb.capitalize()} {pretty_name(pkg)} ({cur}/{total_steps})",
+                        "progress": round(0.22 + 0.68 * (cur / total_steps), 3),
+                        "log": line,
+                    })
+                elif "downloading" in line.lower() or "retrieving packages" in line.lower():
+                    emit({"phase": "Downloading updates", "progress": 0.16, "log": line})
+                elif "checking keys" in line.lower() or "checking package integrity" in line.lower():
+                    emit({"phase": "Checking signatures", "progress": 0.21, "log": line})
+                elif "running post-transaction hooks" in line.lower():
+                    emit({"phase": "Finishing up", "progress": 0.92, "log": line})
+                elif line and not line.startswith("warning: "):
+                    emit({"log": line})
+            rc = p.wait()
+    except OSError:
+        emit({"result": "failed", "cause": "exec_failed"})
+        return 1
+    if rc != 0:
+        cause = classify_pacman_failure(seen_lines, rc)
+        emit({"result": "failed", "cause": cause})
+        return 1
+    if with_flatpak and shutil.which("flatpak"):
+        fp_apps, fp_rt = query_flatpak_updates()
+        if fp_apps or fp_rt > 0:
+            emit({"phase": "Updating Flatpak apps", "progress": 0.95, "log": "Running flatpak update -y..."})
+            fp_rc = subprocess.run(["flatpak", "update", "-y", "--noninteractive"], capture_output=True, text=True).returncode
+            if fp_rc == 0:
+                emit({"log": "Flatpak apps updated"})
+            else:
+                emit({"log": "Flatpak update finished with warnings"})
+    if changed_any:
+        mark_restart_needed()
+    emit({"result": "ok", "progress": 1.0, "restartDue": changed_any, "heldCount": len(ignores)})
+    return 0
+
+
+def run_interactive(
+    state_dir: Path,
+    boot_dir: Path,
+    cache_dir: Path,
+    pacman_conf: Path,
+    update_bin: Path,
+    ignore_pkgs: list[str] | None = None,
+) -> int:
+    """Guided cachy-update-style interactive terminal updater."""
+    print("\033[1mTacit Software Update\033[0m")
+    print("Inspecting waiting updates...\n")
+    st = inspect_status(state_dir, boot_dir, cache_dir, pacman_conf, update_bin, sync=False)
+    held = ignore_pkgs if ignore_pkgs else st.get("heldPackages", [])
+    waiting = st.get("waitingCount", 0)
+    safe = st.get("safeUpdateCount", 0)
+    fp_apps = st.get("flatpakUpdates", [])
+    fp_rt = st.get("flatpakRuntimeCount", 0)
+
+    print(f"  System & app updates : {waiting}")
+    if held:
+        print(f"  Held by system pin   : {len(held)} ({', '.join(held)})")
+        if safe > 0:
+            print(f"  Compatible updates   : {safe}")
+    if fp_apps or fp_rt:
+        print(f"  Flatpak updates      : {len(fp_apps)} apps, {fp_rt} runtimes")
+    if st.get("orphanCount", 0) > 0:
+        print(f"  Unused orphans       : {st['orphanCount']} ({', '.join(st.get('orphans', []))})")
+    reclaim_mb = round(st.get("cacheReclaimableBytes", 0) / 1048576)
+    if reclaim_mb > 0:
+        print(f"  Old update cache     : {reclaim_mb} MB reclaimable")
+    print()
+
+    if waiting > 0:
+        pac_cmd = ["sudo", "pacman", "-Syu"]
+        if held:
+            print("A system pin holds back a few packages.")
+            print("  [1] Update compatible packages (skip held)")
+            print("  [2] Run full interactive pacman -Syu (resolve manually)")
+            print("  [3] Skip system packages")
+            choice = input("Choose [1/2/3] (default 1): ").strip() or "1"
+            if choice == "1":
+                pac_cmd += ["--ignore", ",".join(held)]
+            elif choice == "3":
+                pac_cmd = []
+        if pac_cmd:
+            print(f"\n==> Running: {' '.join(pac_cmd)}")
+            rc = subprocess.run(pac_cmd).returncode
+            if rc == 0:
+                mark_restart_needed()
+    else:
+        print("System packages are up to date.")
+
+    if fp_apps or fp_rt:
+        ans = input("\nUpdate Flatpak apps now? [Y/n]: ").strip().lower()
+        if ans in ("", "y", "yes"):
+            subprocess.run(["flatpak", "update"])
+
+    for aur_helper in ("paru", "yay"):
+        if shutil.which(aur_helper):
+            ans = input(f"\nCheck AUR updates with {aur_helper}? [y/N]: ").strip().lower()
+            if ans in ("y", "yes"):
+                subprocess.run([aur_helper, "-Sua"])
+            break
+
+    if shutil.which("pacdiff"):
+        rc_pd, out_pd, _ = run_cmd(["pacdiff", "-o"], timeout=5)
+        if rc_pd == 0 and out_pd.strip():
+            print("\nConfig files needing review (.pacnew/.pacsave):")
+            print(out_pd.strip())
+
+    if st.get("orphanCount", 0) > 0:
+        orphans = st.get("orphans", [])
+        if orphans:
+            ans = input(f"\nRemove {len(orphans)} unused orphan packages ({', '.join(orphans)})? [y/N]: ").strip().lower()
+            if ans in ("y", "yes"):
+                subprocess.run(["sudo", "pacman", "-Rns", "--", *orphans])
+
+    print("\nDone. Press Enter to close...")
+    try:
+        input()
+    except EOFError:
+        pass
+    return 0
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description="Tacit built-in system & package updater helper")
+    ap.add_argument(
+        "command",
+        choices=("status", "clean-cache", "remove-orphans", "set-channel", "install-live", "install-flatpak", "interactive"),
+    )
+    ap.add_argument("value", nargs="?", default="")
+    ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--sync", action="store_true")
+    ap.add_argument("--ignore", default="", help="Comma-separated package names to hold during install-live/interactive")
+    ap.add_argument("--with-flatpak", action="store_true", help="Also update Flatpak apps after pacman succeeds")
+    ap.add_argument("--state-dir", default=os.environ.get("TACIT_STATE_DIR", "/var/lib/tacit"))
+    ap.add_argument("--boot-dir", default=os.environ.get("TACIT_BOOT_DIR", "/boot"))
+    ap.add_argument("--cache-dir", default=os.environ.get("TACIT_PACMAN_CACHE", "/var/cache/pacman/pkg"))
+    ap.add_argument("--pacman-conf", default=os.environ.get("TACIT_PACMAN_CONF", "/etc/pacman.conf"))
+    ap.add_argument("--pacman-log", default=os.environ.get("TACIT_PACMAN_LOG", "/var/log/pacman.log"))
+    ap.add_argument("--update-bin", default=os.environ.get("TACIT_UPDATE_BIN", "/usr/lib/tacit/tacit-update"))
+    ap.add_argument("--db-lock", default=os.environ.get("TACIT_PACMAN_LOCK", "/var/lib/pacman/db.lck"))
+    args = ap.parse_args(argv)
+
+    if args.command == "status":
+        emit(inspect_status(
+            Path(args.state_dir),
+            Path(args.boot_dir),
+            Path(args.cache_dir),
+            Path(args.pacman_conf),
+            Path(args.update_bin),
+            sync=args.sync,
+            pacman_log=Path(args.pacman_log),
+        ))
+        return 0
+    if args.command == "clean-cache":
+        return run_clean_cache(Path(args.cache_dir), Path(args.db_lock), args.dry_run)
+    if args.command == "remove-orphans":
+        return run_remove_orphans(Path(args.db_lock), args.dry_run)
+    if args.command == "set-channel":
+        return run_set_channel(args.value)
+    if args.command == "install-live":
+        return run_install_live(Path(args.db_lock), parse_ignore_csv(args.ignore), args.with_flatpak)
+    if args.command == "install-flatpak":
+        return run_install_flatpak(args.value)
+    if args.command == "interactive":
+        return run_interactive(
+            Path(args.state_dir),
+            Path(args.boot_dir),
+            Path(args.cache_dir),
+            Path(args.pacman_conf),
+            Path(args.update_bin),
+            parse_ignore_csv(args.ignore),
+        )
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

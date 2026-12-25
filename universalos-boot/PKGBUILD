@@ -16,26 +16,28 @@ install=universalos-boot.install
 options=('!debug')
 
 prepare() {
-	cp -a "$startdir/files/universalos-boot/." "$srcdir/universalos-boot"
-	cp -a "$startdir/files/universalos-boot-ground" "$srcdir"
-	cp -a "$startdir/files/universalos-dusk" "$srcdir"
+	cp -a "$startdir/files/universalos/." "$srcdir/universalos/"
+	cp -a "$startdir/files/systemd/." "$srcdir/systemd/"
 
 }
 
 build() {
-	cd "$srcdir/universalos-boot"
+	cd "$srcdir/universalos"
 	make
 }
 
 package() {
-	install -Dm755 universalos-dusk -t "$pkgdir/usr/lib/universalos/"
-	install -Dm755 universalos-boot-ground -t "$pkgdir/usr/lib/universalos/"
-	cd universalos-boot
-	install -Dm755 universalos-bootd -t "$pkgdir/usr/lib/universalos/"
-	# install -Dm644 tacit-bootd.service tacit-bootd-release.service tacit-shutdown.service \
-	# 	-t "$pkgdir/usr/lib/systemd/system/"
+	cd universalos
+	install -Dm755 universalos-dusk universalos-boot-ground universalos-bootd libuniversalos-wl-noop.so -t "$pkgdir/usr/lib/universalos/"
+	cd ../systemd
+	cd system
+	install -Dm644 universalos-bootd.service universalos-bootd-release.service universalos-shutdown.service \
+		-t "$pkgdir/usr/lib/systemd/system/"
+	cd ../system-preset
+	install -Dm644 80-universalos-boot.preset -t "$pkgdir/usr/lib/systemd/system-preset/"
+	cd ../user
+	install -Dm644 universalos-dusk.service -t "$pkgdir/usr/lib/systemd/user/"
+	cd ../user-preset
+	install -Dm644 80-universalos-boot.preset -t "$pkgdir/usr/lib/systemd/user-preset/"
 	# install -Dm644 sddm.service.d/*.conf -t "$pkgdir/usr/lib/systemd/system/sddm.service.d/"
-	# install -Dm644 80-tacit-boot.preset -t "$pkgdir/usr/lib/systemd/system-preset/"
-	# install -Dm644 tacit-dusk.service -t "$pkgdir/usr/lib/systemd/user/"
-	# install -Dm644 80-tacit-boot-user.preset "$pkgdir/usr/lib/systemd/user-preset/80-tacit-boot.preset"
 }

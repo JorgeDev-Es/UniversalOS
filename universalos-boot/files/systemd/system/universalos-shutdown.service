@@ -1,0 +1,23 @@
+[Unit]
+Description=universalos shutdown splash
+DefaultDependencies=no
+After=getty@tty1.service display-manager.service
+Before=systemd-poweroff.service systemd-reboot.service systemd-halt.service systemd-kexec.service
+# Only on entries that ask for a splash, like the boot unit: book4-mic24.conf exists to show
+# what a boot and a shutdown really do, at both ends.
+ConditionKernelCommandLine=splash
+ConditionVirtualization=!container
+
+[Service]
+# Same daemon as the boot splash: the ground with the mark, held until the kernel goes.
+# No driver load, no backlight games: the panel is already up.
+Type=simple
+# "@": argv[0] is "@universalos-bootd", which systemd-shutdown's final killing spree spares (root processes whose name
+# starts with @, systemd.io/ROOT_STORAGE_DAEMONS). Killed there, it let the text console show the shutdown-ramfs
+# lines ("Unmounting all devices." ...) for the last second; spared, the black frame stays until the reset.
+ExecStart=@/usr/lib/universalos/universalos-bootd @universalos-bootd --shutdown
+KillSignal=SIGTERM
+TimeoutStopSec=2
+
+[Install]
+WantedBy=poweroff.target reboot.target halt.target kexec.target

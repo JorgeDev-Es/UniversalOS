@@ -1,0 +1,11 @@
+[Unit]
+Description=Tacit: look for updates every two hours and download them
+
+[Timer]
+OnBootSec=20min
+OnUnitActiveSec=2h
+RandomizedDelaySec=20min
+Persistent=true
+
+[Install]
+WantedBy=timers.target
